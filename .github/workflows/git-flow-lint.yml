@@ -18,10 +18,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Lint branch name, PR target and commit messages
+      - name: Lint branch name, PR target, issue link and commit messages
         env:
           HEAD_BRANCH: ${{ github.head_ref }}
           BASE_BRANCH: ${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           git fetch origin "$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH"
-          python3 scripts/lint_git.py pull-request "$HEAD_BRANCH" "$BASE_BRANCH"
+          python3 scripts/lint_git.py pull-request "$HEAD_BRANCH" "$BASE_BRANCH" --body "$PR_BODY"
