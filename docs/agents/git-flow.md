@@ -15,24 +15,11 @@
 
 - 合并一律使用 `--no-ff`。
 - `main`、`develop` 是受保护分支，只通过合并推进。
-- PR 合入 `develop` 后，`close-linked-issues` 工作流会关闭描述里用关闭关键字（如 `Closes #12`）引用的 issue；GitHub 只在合入默认分支时自动关闭。
-
-## 本地启用
-
-`.githooks/` 里的 hooks 默认不生效，每个 clone 启用一次：
-
-```sh
-git config core.hooksPath .githooks
-```
+- PR 合入 `develop` 后，`close-linked-issues` 工作流关闭描述里用关闭关键字（如 `Closes #12`）引用的 issue。
 
 ## AI 检查
 
-`ai-review.yml` 在每个 PR 提交（`opened`、`reopened`、`ready_for_review`、`synchronize`）时触发两阶段审查：
-
-1. PR-Agent（`the-pr-agent/pr-agent`）用 `anthropic/glm-5.4` 快速审查并发评论。
-2. 仅当本次提交让 PR-Agent 从「有问题」转为「没有问题」（`key_issues_to_review` 为空且 `security_concerns` 为 `No`）时，Claude Code Action（`ACautomata/claude-code-action`）用 `glm-5.4[1m]` 做深入审查。上一次结果记录在 PR 标签 `pr-agent:clean` 上，标签存在时后续保持无问题的提交不再触发。
-
-两者都走 `ANTHROPIC_BASE_URL=https://open.bigmodel.cn/api/anthropic`，需要仓库 secret `ANTHROPIC_API_KEY`。
+行为见 `.github/workflows/ai-review.yml`；仓库需配置 secret `ANTHROPIC_API_KEY`。
 
 ## 修改规则
 
