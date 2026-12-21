@@ -1,10 +1,13 @@
 name: AI review
 
 # Two-stage AI review on every PR commit:
-#   1. PR-Agent (fast, cheaper model) reviews the PR.
-#   2. Only when PR-Agent reports no findings (no key issues and no security
-#      concerns), Claude Code Action runs a deeper review. Deep review is
-#      gated so its higher token cost is only spent on PRs that look clean.
+#   1. PR-Agent (fast, cheaper model) reviews the PR and updates its description.
+#   2. Only on the commit that moves PR-Agent from findings to no findings,
+#      Claude Code Action runs a deeper review. The `pr-agent:clean` label
+#      records PR-Agent's previous verdict, so deep review is not re-run on
+#      every later commit that stays clean. The deep review job adds the label
+#      only after it succeeds, so a failed deep review is retried on the next
+#      clean commit.
 #
 # Required repository secret: ANTHROPIC_API_KEY (BigModel / Zhipu API key).
 
@@ -13,6 +16,12 @@ on:
     types: [opened, reopened, ready_for_review, synchronize]
 
 permissions: {}
+
+# One run per PR at a time: a newer commit cancels the older run so concurrent
+# runs cannot interleave the pr-agent:clean label updates out of order.
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   pr-agent:
@@ -28,7 +37,7 @@ jobs:
       issues: write
       pull-requests: write
     outputs:
-      clean: ${{ steps.gate.outputs.clean }}
+      trigger: ${{ steps.gate.outputs.trigger }}
     steps:
       - name: PR Agent
         id: pragent
@@ -44,7 +53,7 @@ jobs:
           ANTHROPIC_BASE_URL: "https://open.bigmodel.cn/api/anthropic"
           github_action_config.enable_output: "true"
           github_action_config.auto_review: "true"
-          github_action_config.auto_describe: "false"
+          github_action_config.auto_describe: "true"
           github_action_config.auto_improve: "false"
           github_action_config.pr_actions: '["opened", "reopened", "ready_for_review", "synchronize"]'
 
@@ -52,10 +61,17 @@ jobs:
         id: gate
         env:
           REVIEW: ${{ steps.pragent.outputs.review }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           python3 - <<'PY'
           import json
           import os
+          import subprocess
+
+          LABEL = "pr-agent:clean"
+          REPO = os.environ["GITHUB_REPOSITORY"]
+          PR = os.environ["PR_NUMBER"]
 
           raw = os.environ.get("REVIEW", "").strip()
           print(f"PR-Agent review output: {raw[:4000]}")
@@ -85,13 +101,35 @@ jobs:
           else:
               print("review output lacks key_issues_to_review or security_concerns; treating as not clean")
 
+          def gh(*args):
+              return subprocess.run(
+                  ["gh", *args, "--repo", REPO], text=True, capture_output=True
+              )
+
+          # The label holds PR-Agent's verdict from the previous reviewed commit.
+          # Deep review runs only when this commit turns the verdict from findings
+          # to clean; the label is set by the deep review job after it succeeds.
+          labels = gh("pr", "view", PR, "--json", "labels")
+          if labels.returncode != 0:
+              print(f"could not read PR labels ({labels.stderr.strip()}); assuming not clean before")
+              was_clean = False
+          else:
+              was_clean = any(l["name"] == LABEL for l in json.loads(labels.stdout)["labels"])
+          trigger = clean and not was_clean
+
+          if not clean and was_clean:
+              removed = gh("pr", "edit", PR, "--remove-label", LABEL)
+              if removed.returncode != 0:
+                  print(f"warning: could not remove label {LABEL}: {removed.stderr.strip()}")
+
+          print(f"clean={clean} was_clean={was_clean} trigger={trigger}")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write(f"clean={'true' if clean else 'false'}\n")
+              fh.write(f"trigger={'true' if trigger else 'false'}\n")
           PY
 
   claude-deep-review:
     needs: pr-agent
-    if: needs.pr-agent.outputs.clean == 'true'
+    if: needs.pr-agent.outputs.trigger == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -136,3 +174,13 @@ jobs:
             --model "glm-5.4[1m]"
             --max-turns 30
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+
+      - name: Mark PR-Agent verdict as clean
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh label create pr-agent:clean --force \
+            --color 0e8a16 \
+            --description "PR-Agent found no issues on the latest commit" || true
+          gh pr edit "$PR_NUMBER" --add-label pr-agent:clean
