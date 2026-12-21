@@ -11,7 +11,8 @@ Subcommands:
     message FILE                        check a single commit message file (commit-msg hook)
     base [--branch NAME]                check the branch is based on the right branch
     check [--branch NAME] [--range R]   branch + base + commits for the current branch
-    pull-request HEAD BASE              everything CI checks for a pull request
+    pull-request HEAD BASE [--body TEXT | --body-file FILE]
+                                        everything CI checks for a pull request
 """
 
 from __future__ import annotations
@@ -230,6 +231,21 @@ def default_range(rules: dict, branch: str) -> str | None:
     return None
 
 
+def check_issue_link(rules: dict, body: str) -> list[str]:
+    cfg = rules.get("pull_request", {})
+    if not cfg.get("require_issue_link", False):
+        return []
+    patterns = cfg.get("issue_link_patterns", [])
+    if not patterns:
+        return ["require_issue_link is enabled but issue_link_patterns is empty"]
+    if any(re.search(pattern, body) for pattern in patterns):
+        return []
+    return [
+        "pull request description must link an issue "
+        "(e.g. `Closes #12` or an issue URL)"
+    ]
+
+
 def report(errors: list[str]) -> int:
     if not errors:
         print("git-flow lint: OK")
@@ -288,6 +304,11 @@ def cmd_check(rules: dict, args: argparse.Namespace) -> int:
 def cmd_pull_request(rules: dict, args: argparse.Namespace) -> int:
     errors = check_branch(rules, args.head)
     errors += check_target(rules, args.head, args.base)
+    if args.body_file:
+        body = Path(args.body_file).read_text(encoding="utf-8")
+    else:
+        body = args.body or ""
+    errors += check_issue_link(rules, body)
     rev_range = args.range or f"origin/{args.base}..HEAD"
     errors += check_range(rules, rev_range)
     return report(errors)
@@ -332,6 +353,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("head")
     p.add_argument("base")
     p.add_argument("--range")
+    body = p.add_mutually_exclusive_group()
+    body.add_argument("--body", help="pull request description text")
+    body.add_argument("--body-file", help="file containing the pull request description")
     p.set_defaults(func=cmd_pull_request)
 
     return parser
