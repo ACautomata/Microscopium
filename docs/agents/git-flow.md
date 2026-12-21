@@ -25,6 +25,15 @@
 git config core.hooksPath .githooks
 ```
 
+## AI 检查
+
+`ai-review.yml` 在每个 PR 提交（`opened`、`reopened`、`ready_for_review`、`synchronize`）时触发两阶段审查：
+
+1. PR-Agent（`the-pr-agent/pr-agent`）用 `anthropic/glm-5.4` 快速审查并发评论。
+2. 仅当 PR-Agent 没有发现问题（`key_issues_to_review` 为空且 `security_concerns` 为 `No`）时，Claude Code Action（`ACautomata/claude-code-action`）用 `glm-5.4[1m]` 做深入审查。
+
+两者都走 `ANTHROPIC_BASE_URL=https://open.bigmodel.cn/api/anthropic`，需要仓库 secret `ANTHROPIC_API_KEY`。
+
 ## 修改规则
 
 改 `gitflow.toml` 即可，linter、hooks 与 CI 都读取同一份文件。
