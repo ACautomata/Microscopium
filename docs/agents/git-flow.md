@@ -15,6 +15,7 @@
 
 - 合并一律使用 `--no-ff`。
 - `main`、`develop` 是受保护分支，只通过合并推进。
+- PR 合入 `develop` 后，`close-linked-issues` 工作流会关闭描述里用关闭关键字（如 `Closes #12`）引用的 issue；GitHub 只在合入默认分支时自动关闭。
 
 ## 本地启用
 
