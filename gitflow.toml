@@ -1,0 +1,44 @@
+# Git Flow + Conventional Commits rule set for this repository.
+# Read by scripts/lint_git.py; documented in docs/agents/git-flow.md.
+# Change rules here first — the linter, hooks and CI all read this file.
+
+[branches]
+# Branches that never receive direct commits; they advance only via merges.
+protected = ["main", "develop"]
+# Maximum full branch name length (e.g. "feature/<name>").
+max_length = 72
+
+[[branches.types]]
+name = "feature"
+pattern = '^feature/[a-z0-9]+(?:-[a-z0-9]+)*$'
+from = "develop"
+target = "develop"
+hint = "feature/<kebab-case-name> (e.g. feature/add-result-cache)"
+
+[[branches.types]]
+name = "release"
+pattern = '^release/\d+\.\d+\.\d+$'
+from = "develop"
+target = "main"
+hint = "release/<major>.<minor>.<patch> (e.g. release/0.2.0)"
+
+[[branches.types]]
+name = "hotfix"
+pattern = '^hotfix/\d+\.\d+\.\d+$'
+from = "main"
+target = "main"
+hint = "hotfix/<major>.<minor>.<patch> (e.g. hotfix/0.2.1)"
+
+[[branches.types]]
+name = "support"
+pattern = '^support/\d+\.x$'
+from = "main"
+hint = "support/<major>.x (e.g. support/0.x)"
+
+[commits]
+types = ["feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"]
+scope_pattern = '[a-z0-9][a-z0-9._/-]*'
+max_header_length = 100
+forbid_trailing_period = true
+allow_merge_commits = true
+allow_revert_commits = true
