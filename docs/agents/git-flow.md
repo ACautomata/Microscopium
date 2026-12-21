@@ -30,7 +30,7 @@ git config core.hooksPath .githooks
 `ai-review.yml` 在每个 PR 提交（`opened`、`reopened`、`ready_for_review`、`synchronize`）时触发两阶段审查：
 
 1. PR-Agent（`the-pr-agent/pr-agent`）用 `anthropic/glm-5.4` 快速审查并发评论。
-2. 仅当 PR-Agent 没有发现问题（`key_issues_to_review` 为空且 `security_concerns` 为 `No`）时，Claude Code Action（`ACautomata/claude-code-action`）用 `glm-5.4[1m]` 做深入审查。
+2. 仅当本次提交让 PR-Agent 从「有问题」转为「没有问题」（`key_issues_to_review` 为空且 `security_concerns` 为 `No`）时，Claude Code Action（`ACautomata/claude-code-action`）用 `glm-5.4[1m]` 做深入审查。上一次结果记录在 PR 标签 `pr-agent:clean` 上，标签存在时后续保持无问题的提交不再触发。
 
 两者都走 `ANTHROPIC_BASE_URL=https://open.bigmodel.cn/api/anthropic`，需要仓库 secret `ANTHROPIC_API_KEY`。
 
