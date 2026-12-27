@@ -10,6 +10,8 @@
 
 ## 安装
 
+Lean 4 用户请参阅 [Lake 项目和 Mathlib 使用说明](docs/lean-projects.md)。
+
 在仓库根目录、Python 3.11+ 虚拟环境中任选一条命令。核心库没有第三方运行时依赖。
 
 ```sh

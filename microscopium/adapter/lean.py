@@ -15,7 +15,9 @@ class LeanProcess:
         self.cwd = cwd
         self.deadline = None if timeout is None else time.monotonic() + timeout
 
-    def run(self, *command: str | Path) -> subprocess.CompletedProcess:
+    def run(
+        self, *command: str | Path, separate: bool = False
+    ) -> subprocess.CompletedProcess:
         with subprocess.Popen(
             command,
             cwd=self.cwd,
@@ -23,14 +25,14 @@ class LeanProcess:
             encoding="utf-8",
             errors="replace",
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            stderr=subprocess.PIPE if separate else subprocess.STDOUT,
             start_new_session=os.name == "posix",
         ) as process:
             remaining = (
                 None if self.deadline is None else self.deadline - time.monotonic()
             )
             try:
-                output, _ = process.communicate(timeout=remaining)
+                output, diagnostics = process.communicate(timeout=remaining)
             except subprocess.TimeoutExpired:
                 try:
                     if os.name == "posix":
@@ -40,7 +42,9 @@ class LeanProcess:
                 except ProcessLookupError:
                     pass
                 raise
-            return subprocess.CompletedProcess(command, process.returncode, output)
+            return subprocess.CompletedProcess(
+                command, process.returncode, output, diagnostics
+            )
 
 
 class LeanChecker:
@@ -48,8 +52,17 @@ class LeanChecker:
         source = binding.spec
         if not source or not source.is_file():
             return CheckResult(Verdict.ERROR, "Lean file unavailable")
-        source = source.absolute()
-        process = LeanProcess(source.parent, timeout)
+        source = source.resolve()
+        if binding.lean and binding.lean.project_root is not None:
+            base = Path(binding.function.__code__.co_filename).parent
+            root = (base / binding.lean.project_root).resolve()
+            if root not in source.parents or not self.is_project(root):
+                return CheckResult(Verdict.ERROR, f"Invalid Lake project_root: {root}")
+        else:
+            root = next(
+                (path for path in source.parents if self.is_project(path)), None
+            )
+        process = LeanProcess(root or source.parent, timeout)
         version = None
         try:
             probe = process.run("lean", "--version")
@@ -65,12 +78,14 @@ class LeanChecker:
                 return CheckResult(
                     Verdict.UNAVAILABLE, probe.stdout or "Lean 4 unavailable"
                 )
-            return self.audit(source, version, process)
+            return self.audit(source, version, process, root)
         except subprocess.TimeoutExpired as error:
             return CheckResult(Verdict.TIMEOUT, str(error), lean_version=version)
         except OSError as error:
             return CheckResult(
-                Verdict.ERROR if version else Verdict.UNAVAILABLE,
+                Verdict.UNAVAILABLE
+                if not version or error.filename == "lake"
+                else Verdict.ERROR,
                 str(error),
                 lean_version=version,
             )
@@ -79,12 +94,61 @@ class LeanChecker:
                 Verdict.ERROR, f"Lean audit failed: {error}", lean_version=version
             )
 
-    def audit(self, source: Path, version: str, process: LeanProcess) -> CheckResult:
+    def is_project(self, path: Path) -> bool:
+        return any(
+            (path / name).is_file() for name in ("lakefile.lean", "lakefile.toml")
+        )
+
+    def audit(
+        self, source: Path, version: str, process: LeanProcess, root: Path | None
+    ) -> CheckResult:
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "audit.json"
+            prefix = []
+            args = []
+            diagnostics = ""
+            if root:
+                build = process.run("lake", "setup-file", source, separate=True)
+                if build.returncode:
+                    output = build.stderr + build.stdout
+                    return CheckResult(
+                        Verdict.ERROR, output, output, lean_version=version
+                    )
+                if json.loads(build.stdout)["name"] == "_unknown":
+                    return CheckResult(
+                        Verdict.ERROR,
+                        f"Unknown Lake module: {source}",
+                        build.stderr,
+                        lean_version=version,
+                    )
+                setup = report.with_name("setup.json")
+                setup.write_text(build.stdout)
+                diagnostics = build.stderr
+                # setup-file supplies server options. Lake also passes compiler-only
+                # arguments (moreLeanArgs) when checking the target itself.
+                compiled = process.run("lake", "lean", source, "--", "--json")
+                diagnostics += compiled.stdout
+                if compiled.returncode:
+                    verdict = (
+                        Verdict.UNPROVEN
+                        if self.only_unsolved_goals(compiled.stdout)
+                        else Verdict.ERROR
+                    )
+                    return CheckResult(
+                        verdict, diagnostics, diagnostics, lean_version=version
+                    )
+                args.append(setup)
+                prefix = ["lake", "env"]
             audit = process.run(
-                "lean", "--run", Path(__file__).with_name("Audit.lean"), source, report
+                *prefix,
+                "lean",
+                "--run",
+                Path(__file__).with_name("Audit.lean"),
+                source,
+                report,
+                *args,
             )
+            audit.stdout = diagnostics + audit.stdout
             if audit.returncode:
                 verdict = Verdict.ERROR
                 if audit.returncode == 10 and self.only_unsolved_goals(audit.stdout):

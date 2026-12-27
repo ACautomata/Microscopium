@@ -14,6 +14,7 @@ class CheckOptions:
 @dataclass(frozen=True)
 class Lean:
     path: str | Path
+    project_root: str | Path | None = None
 
 
 @dataclass(frozen=True)
