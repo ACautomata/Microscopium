@@ -1,4 +1,5 @@
 import argparse
+import json
 import sys
 from pathlib import Path
 from contextlib import redirect_stdout
@@ -10,6 +11,9 @@ class CommandLine:
     def __init__(self):
         self.parser = argparse.ArgumentParser(prog="microscopium")
         commands = self.parser.add_subparsers(dest="command", required=True)
+        diff = commands.add_parser("diff", help="Compare two Lean relation manifests")
+        diff.add_argument("before", type=Path)
+        diff.add_argument("after", type=Path)
         listing = commands.add_parser("list", help="List discovered spec bindings")
         run = commands.add_parser("run", help="Check discovered specs")
         run.add_argument("--json", action="store_true", help="Emit a JSON suite result")
@@ -63,6 +67,14 @@ class CommandLine:
 
     def execute(self) -> int:
         args = self.parser.parse_args()
+        if args.command == "diff":
+            try:
+                before = Manifest.from_json(args.before.read_text())
+                after = Manifest.from_json(args.after.read_text())
+                print(json.dumps(before.diff(after), sort_keys=True))
+            except (OSError, ValueError) as error:
+                self.parser.error(f"cannot compare manifests: {error}")
+            return 0
         registry = SpecRegistry()
         for entry in getattr(args, "project", []):
             name, _, root = entry.partition("=")
