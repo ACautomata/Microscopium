@@ -64,6 +64,27 @@ pytest 仅在加了 `--microscopium` 时为已收集的测试模块中定义的�
 不会额外扫描源码目录。每条绑定对应一个测试项，非 `PASSED` 即失败，
 报告会展示反例或失败详情。仅导入其他模块的函数不会为它生成测试项。
 
+要同时检查 Lean 证明，在同一目录创建 `Tiny.lean`：
+
+```lean
+theorem Tiny.advance : 1 - 0 = 1 := by decide
+```
+
+将 `test_toggle.py` 改成：
+
+```python
+from microscopium import Lean, TLA, check
+
+@check(TLA("Tiny.tla", config="pass.cfg", operator="Next"))
+@check(Lean("Tiny.lean", theorem="Tiny.advance"))
+def advance(x):
+    return 1 - x
+```
+
+安装 Lean 4 后运行 `python -m pytest --microscopium -v test_toggle.py`。
+`test_lean` 和 `test_tla` 分别标明定理名和配置文件。把 `by decide` 改为
+`by sorry`，Lean 项会报告 `UNPROVEN` 和 `sorryAx`，TLC 项仍会执行。
+
 ### Python API
 
 在示例目录中运行：

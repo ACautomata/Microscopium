@@ -59,6 +59,23 @@ def advance():
         for item in items:
             self.assertIn("test_tla[test_model::advance::Model.tla", item)
 
+    def test_mixed_targets_are_collected_only_in_the_declaring_module(self):
+        (self.root / "test_model.py").write_text(
+            """from microscopium import Lean, TLA, check
+
+@check(TLA("Model.tla"))
+@check(Lean("Model.lean", theorem="Model.advance"))
+def advance():
+    pass
+"""
+        )
+        (self.root / "test_import.py").write_text("from test_model import advance")
+        enabled = self.pytest("--microscopium", "--collect-only")
+        self.assertEqual(enabled.returncode, 0, enabled.stdout)
+        self.assertIn("2 tests collected", enabled.stdout)
+        self.assertIn("test_lean[test_model::advance::Model.lean::Model.advance", enabled.stdout)
+        self.assertIn("test_tla[test_model::advance::Model.tla::Model.cfg", enabled.stdout)
+
     def test_reports_preflight_error_for_each_missing_spec(self):
         result = self.pytest("--microscopium")
         self.assertEqual(result.returncode, 1, result.stdout)

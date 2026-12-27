@@ -71,3 +71,35 @@ def advance(x):
         self.assertIn("1 failed, 1 passed", run.stdout)
         self.assertIn("VIOLATED", run.stdout)
         self.assertIn("2: {'x': '1'}", run.stdout)
+
+    @unittest.skipUnless(shutil.which("lean"), "requires Lean")
+    def test_pytest_mixed_bindings_are_opt_in_and_report_proof_dependencies(self):
+        (self.root / "lean-toolchain").write_text("leanprover/lean4:v4.37.1")
+        (self.root / "Tiny.lean").write_text(
+            """namespace Tiny
+axiom accepted : True
+axiom pending : True
+theorem advance : True ∧ True := ⟨accepted, pending⟩
+end Tiny
+"""
+        )
+        (self.root / "test_pass.py").write_text(
+            """from microscopium import Lean, TLA, check
+
+@check(TLA("Tiny.tla", config="pass.cfg", operator="Next"))
+@check(Lean("Tiny.lean", theorem="Tiny.advance", trusted_axioms=("Tiny.accepted",)))
+def advance(x):
+    return 1 - x
+"""
+        )
+        args = (sys.executable, "-m", "pytest", "-v", "test_pass.py")
+        disabled = self.command(*args)
+        self.assertEqual(disabled.returncode, 5, disabled.stdout + disabled.stderr)
+        run = self.command(*args, "--microscopium")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("1 failed, 1 passed", run.stdout)
+        self.assertIn("test_lean[test_pass::advance::Tiny.lean::Tiny.advance", run.stdout)
+        self.assertIn("test_tla[test_pass::advance::Tiny.tla::pass.cfg", run.stdout)
+        self.assertIn("UNPROVEN", run.stdout)
+        self.assertIn("Untrusted axioms: Tiny.pending", run.stdout)
+        self.assertIn("Axioms: Tiny.accepted, Tiny.pending", run.stdout)
