@@ -1,0 +1,83 @@
+import argparse
+import sys
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from tlacheck import BindingInfo, SpecRegistry, Verdict
+
+
+class CommandLine:
+    def __init__(self):
+        self.parser = argparse.ArgumentParser(prog="tlacheck")
+        commands = self.parser.add_subparsers(dest="command", required=True)
+        listing = commands.add_parser("list", help="List discovered spec bindings")
+        run = commands.add_parser("run", help="Check discovered specs")
+        run.add_argument("--json", action="store_true", help="Emit a JSON suite result")
+        run.add_argument("--no-cache", action="store_true", help="Force fresh checks")
+        for command in (listing, run):
+            command.add_argument(
+                "--exclude",
+                action="append",
+                default=[],
+                metavar="GLOB",
+                help="Skip matching paths or components (repeatable)",
+            )
+            command.add_argument(
+                "targets",
+                nargs="*",
+                default=["."],
+                help="Module, package, Python file or directory",
+            )
+
+    def execute(self) -> int:
+        args = self.parser.parse_args()
+        registry = SpecRegistry()
+        cwd = str(Path.cwd())
+        sys.path.insert(0, cwd)
+        try:
+            with redirect_stdout(sys.stderr):
+                for target in args.targets:
+                    registry.collect(target, exclude=args.exclude)
+        except Exception as error:
+            self.parser.error(f"cannot collect {target!r}: {error}")
+        finally:
+            sys.path.remove(cwd)
+
+        if args.command == "run":
+            suite = registry.run_all(force=args.no_cache)
+            if args.json:
+                print(suite.to_json())
+            else:
+                for info, result in suite.entries:
+                    print(result.verdict, self.describe(info))
+                    if result.reason:
+                        print(result.reason)
+                    if result.trace:
+                        for index, state in enumerate(result.trace.states, 1):
+                            print(
+                                f"State {index}:",
+                                ", ".join(
+                                    f"{key} = {value}" for key, value in state.items()
+                                ),
+                            )
+                    elif result.verdict == Verdict.VIOLATED:
+                        print(result.raw_output)
+            verdicts = {result.verdict for _, result in suite.entries}
+            if verdicts & {Verdict.VIOLATED, Verdict.ERROR, Verdict.TIMEOUT}:
+                return 1
+            return 3 if Verdict.UNAVAILABLE in verdicts else 0
+
+        for binding in registry.bindings:
+            print(self.describe(BindingInfo.capture(binding)))
+        return 0
+
+    def describe(self, info: BindingInfo) -> str:
+        return f"{info.module}.{info.function} {info.spec} ({info.config}) operator={info.operator}"
+
+
+def main() -> int:
+    return CommandLine().execute()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
