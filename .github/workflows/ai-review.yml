@@ -118,7 +118,9 @@ jobs:
               was_clean = any(l["name"] == LABEL for l in json.loads(labels.stdout)["labels"])
           trigger = clean and not was_clean
 
-          if not clean and was_clean:
+          if not clean:
+              # Always attempt removal: a failed label read must not leave a stale
+              # pr-agent:clean label that suppresses the next clean transition.
               removed = gh("pr", "edit", PR, "--remove-label", LABEL)
               if removed.returncode != 0:
                   print(f"warning: could not remove label {LABEL}: {removed.stderr.strip()}")
