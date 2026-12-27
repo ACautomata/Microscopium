@@ -1,4 +1,5 @@
 import os
+import re
 import signal
 import subprocess
 from collections.abc import Callable
@@ -6,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from tlacheck.adapter.toolchain import Toolchain, Unavailable
-from tlacheck.spec import CheckOptions, CheckResult, Verdict
+from tlacheck.spec import CheckOptions, CheckResult, CounterexampleTrace, Verdict
 
 
 class ProcessRunner:
@@ -91,4 +92,31 @@ class TlcChecker:
             (line for line in output.splitlines() if line.startswith("Error:")),
             f"Unexpected TLC output (exit {code})",
         )
-        return CheckResult(verdict, reason=reason, raw_output=output)
+        trace = None
+        if verdict == Verdict.VIOLATED:
+            trace = self._trace(output)
+            if trace is None:
+                reason += " (counterexample trace parsing failed)"
+        return CheckResult(verdict, reason=reason, raw_output=output, trace=trace)
+
+    @staticmethod
+    def _trace(output: str) -> CounterexampleTrace | None:
+        states = []
+        lines = iter(output.splitlines())
+        for line in lines:
+            if not line.startswith("State "):
+                continue
+            if not line.startswith(f"State {len(states) + 1}:"):
+                return None
+            state = {}
+            for assignment in lines:
+                if not assignment.strip():
+                    break
+                match = re.fullmatch(r"(?:/\\\s+)?(\w+)\s*=\s*(.+)", assignment)
+                if not match or match[1] in state or not match[2].strip():
+                    return None
+                state[match[1]] = match[2]
+            if not state or (states and state.keys() != states[0].keys()):
+                return None
+            states.append(state)
+        return CounterexampleTrace(states) if states else None
