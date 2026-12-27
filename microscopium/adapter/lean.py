@@ -74,15 +74,10 @@ class LeanChecker:
         if not source or not source.is_file():
             return CheckResult(Verdict.ERROR, "Lean file unavailable")
         source = source.resolve()
-        if binding.lean and binding.lean.project_root is not None:
-            base = Path(binding.function.__code__.co_filename).parent
-            root = (base / binding.lean.project_root).resolve()
-            if root not in source.parents or not self.is_project(root):
-                return CheckResult(Verdict.ERROR, f"Invalid Lake project_root: {root}")
-        else:
-            root = next(
-                (path for path in source.parents if self.is_project(path)), None
-            )
+        try:
+            root = binding.lake_root()
+        except ValueError as error:
+            return CheckResult(Verdict.ERROR, str(error))
         process = LeanProcess(root or source.parent, timeout)
         version = None
         try:
@@ -106,13 +101,8 @@ class LeanChecker:
             return CheckResult(Verdict.UNAVAILABLE, str(error), lean_version=version)
         except (OSError, ValueError, KeyError, TypeError) as error:
             return CheckResult(
-                Verdict.ERROR, f"Lean audit failed: {error}", lean_version=version
+                Verdict.ERROR, f"{version or 'Lean'} audit failed: {error}", lean_version=version
             )
-
-    def is_project(self, path: Path) -> bool:
-        return any(
-            (path / name).is_file() for name in ("lakefile.lean", "lakefile.toml")
-        )
 
     def audit(
         self,
@@ -142,6 +132,14 @@ class LeanChecker:
                         build.stderr,
                         lean_version=version,
                     )
+                expected = policy.target.module
+                if expected and config["name"] != expected:
+                    return CheckResult(
+                        Verdict.ERROR,
+                        f"Expected Lake module {expected}, found {config['name']}",
+                        build.stderr,
+                        lean_version=version,
+                    )
                 prefix = ["lake", "env"]
                 setup = report.with_name("setup.json")
                 diagnostics = build.stderr
@@ -166,9 +164,16 @@ class LeanChecker:
                         module.with_suffix(".olean.server"),
                         module.with_suffix(".olean.private"),
                     ]
-                    config["importArts"][config["name"]] = [
-                        [str(p) for p in parts if p.exists()]
-                    ]
+                    # Before Lean 4.33, IR occupies slot 1 in a flat array.
+                    # Newer setups group the olean parts separately from IR.
+                    if int(version.split(".")[1]) < 33:
+                        parts.insert(1, module.with_suffix(".ir"))
+                        if parts[2].exists() and not parts[1].exists():
+                            raise ValueError("Missing IR for split Lean module")
+                        artifacts = [str(p) for p in parts if p.exists()]
+                    else:
+                        artifacts = [[str(p) for p in parts if p.exists()]]
+                    config["importArts"][config["name"]] = artifacts
                 # Both paths need the project setup. With unsolved goals the
                 # audit re-elaborates the source to validate the requested target.
                 setup.write_text(json.dumps(config))
@@ -186,9 +191,12 @@ class LeanChecker:
             unsolved = audit.returncode == 10 and self.only_unsolved_goals(audit.stdout)
             if (audit.returncode or (root and compiled.returncode)) and not unsolved:
                 return CheckResult(
-                    Verdict.ERROR, audit.stdout, audit.stdout, lean_version=version
+                    Verdict.ERROR,
+                    f"{version} audit failed:\n{audit.stdout}",
+                    audit.stdout,
+                    lean_version=version,
                 )
-            data = json.loads(report.read_text())
+            data = json.loads(report.read_text(encoding="utf-8"))
             if (
                 type(data["theorems"]) is not int
                 or not isinstance(data["axioms"], list)

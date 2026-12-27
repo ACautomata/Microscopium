@@ -9,6 +9,11 @@ class MicroscopiumPlugin:
             "--microscopium", action="store_true", help="Check TLA+ and Lean bindings in test modules"
         )
 
+        parser.addoption(
+            "--microscopium-project", action="append", default=[], metavar="NAME=ROOT",
+            help="Map a Lean project to an absolute root (repeatable)",
+        )
+
     @pytest.hookimpl(wrapper=True)
     def pytest_make_collect_report(self, collector):
         report = yield
@@ -18,6 +23,11 @@ class MicroscopiumPlugin:
             and collector.config.getoption("--microscopium")
         ):
             registry = SpecRegistry()
+            for entry in collector.config.getoption("--microscopium-project"):
+                try:
+                    registry.runner.add_project(entry)
+                except ValueError as error:
+                    raise pytest.UsageError(f"--microscopium-project: {error}") from error
             for index, binding in enumerate(registry.collect_module(collector.obj), 1):
                 fn = binding.function
                 spec = binding.spec.name if binding.spec else "unknown"

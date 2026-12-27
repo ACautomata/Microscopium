@@ -11,6 +11,7 @@
 ## 安装
 
 Lean 4 用户请参阅 [Lake 项目和 Mathlib 使用说明](#在-lake-项目中检查-lean-4-证明)。
+模块绑定、测试证据、严格覆盖与差异比较见 [Lake 完整示例](examples/lake/README.md)。
 
 在仓库根目录、Python 3.11+ 虚拟环境中任选一条命令。核心库没有第三方运行时依赖。
 
@@ -63,6 +64,8 @@ python -m pytest --microscopium -v test_toggle.py
 pytest 仅在加了 `--microscopium` 时为已收集的测试模块中定义的绑定生成测试项，
 不会额外扫描源码目录。每条绑定对应一个测试项，非 `PASSED` 即失败，
 报告会展示反例或失败详情。仅导入其他模块的函数不会为它生成测试项。
+Lean 模块绑定可用 `python -m pytest --microscopium --microscopium-project demo=/absolute/root`
+指定项目根目录。多个项目可重复使用该选项。
 
 要同时检查 Lean 证明，在同一目录创建 `Tiny.lean`：
 
@@ -102,12 +105,22 @@ registry = SpecRegistry()
 registry.collect(advance)
 for binding, outcome in registry.run_all(force=True).entries:
     print(binding.function, outcome.verdict, outcome.trace)
+
+def unbound():
+    pass
+
+try:
+    CheckRunner().verify(unbound)
+except ValueError as error:
+    print(error)  # unbound has no @check bindings
 ```
 
 - `@check(TLA())` 默认使用函数源文件旁的 `specs/<函数名>.tla`、规格同目录同名的
   `.cfg` 和原样函数名作为 operator。显式相对路径均相对于函数所在目录。
   用于方法时，将 `@check` 写在最靠近 `def` 的位置。
 - `verify(函数)` 按装饰器从内到外的顺序执行全部绑定，返回 `SuiteResult`。
+  函数没有绑定时抛出 `ValueError`。批量入口 `verify_all([])` 仍返回空套件，
+  CLI 筛选无匹配项时报告 `0 bindings` 并以状态码 0 退出。
   `verify(registry.bindings[0])` 仅执行选中的绑定，返回 `CheckResult`。
   收集器也接受类、模块、包和目录。同一绑定重复收集时只保留一次，
   分别声明的绑定即使参数相同也会保留。`run_all()` 逐条执行，失败后继续。
@@ -141,6 +154,11 @@ def add_zero(n):
 显式根目录必须包含 Lake 配置及目标文件。配置错误、无法识别模块或构建失败均会报告错误。
 
 请确保 PATH 中有 `lean` 和 `lake`，推荐通过 Elan 和项目的 `lean-toolchain` 固定版本。
+`Audit.lean` 需要 Lean 4.27.0 起提供的 `ModuleSetup.package?`。兼容性测试覆盖
+4.26.0 的不兼容诊断，以及 4.27.0、4.32.0、4.33.0 和 4.37.1 的独立文件及 Lake 审计。
+其他版本可将对应工具链放在 PATH 首位，运行 `make test-lean-compat LEAN_VERSION=4.36.0`
+（替换为实际版本）。审计失败时请查看 `reason`、`lean_version` 和原始编译输出。
+
 执行检查时在项目根目录探测 Lean 版本，用 Lake 准备所需依赖、按项目参数编译目标，
 并在 Lake 环境中审计本次编译生成的模块。可复用 Lake 增量构建产物。每次执行都重新检查证明。
 绑定的 `timeout` 与调用方时限取较短值，覆盖探测到审计的全过程。首次构建 Mathlib 可能较慢，

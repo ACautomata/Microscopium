@@ -75,6 +75,46 @@ class TestLean(unittest.TestCase):
         self.source.write_text(source + "def wrong : Nat := true")
         self.assertEqual(self.runner.verify(self.binding).verdict, Verdict.ERROR)
 
+    @unittest.skipUnless(os.getenv("LEAN_VERSION"), "Lean compatibility matrix")
+    def test_audit_compatibility(self):
+        version = os.environ["LEAN_VERSION"]
+        self.source.write_text("theorem ok : True := trivial")
+        result = self.runner.verify(self.binding)
+        self.assertIn(f"version {version},", result.lean_version or "", result)
+        if version == "4.26.0":
+            self.assertEqual(result.verdict, Verdict.ERROR, result)
+            self.assertIn("package", result.raw_output)
+            self.assertIn(version, result.reason)
+            return
+        self.assertEqual(result.verdict, Verdict.PASSED, result)
+        self.source.with_name("lakefile.toml").write_text(
+            'name = "demo"\n[[lean_lib]]\nname = "Example"'
+        )
+        project = self.runner.verify(self.binding)
+        self.assertEqual(project.verdict, Verdict.PASSED, project)
+        self.source.write_text(
+            "module\nprivate axiom bad : True\npublic theorem ok : True := bad"
+        )
+        private = self.runner.verify(self.binding)
+        self.assertEqual(private.verdict, Verdict.UNPROVEN, private)
+        self.assertTrue(any(ax.endswith(".bad") for ax in private.untrusted_axioms))
+
+    @unittest.skipUnless(os.name == "posix", "shell fixture")
+    def test_incompatible_audit_reports_probed_version(self):
+        self.source.write_text("theorem ok : True := trivial")
+        lean = self.source.with_name("lean")
+        lean.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = --version ]; then echo 'Lean (version 4.26.0)'; exit 0; fi\n"
+            "echo 'Audit.lean: invalid field package?' >&2\nexit 1\n"
+        )
+        lean.chmod(0o755)
+        with patch.dict(os.environ, PATH=str(self.source.parent)):
+            result = self.runner.verify(self.binding)
+        self.assertEqual(result.verdict, Verdict.ERROR)
+        self.assertIn("4.26.0", result.reason)
+        self.assertIn("invalid field", result.raw_output)
+
     def test_tool_unavailable_or_incomplete_report(self):
         self.source.write_text("theorem ok : True := trivial")
         with patch.dict(os.environ, PATH=str(self.source.parent)):

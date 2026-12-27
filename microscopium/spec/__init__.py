@@ -1,3 +1,4 @@
+from microscopium.spec.relation import Condition, Relation
 from microscopium.spec.binding import (
     Lean,
     TLA,
@@ -17,6 +18,8 @@ from microscopium.spec.result import (
 from microscopium.spec.runner import Checker, CheckRunner
 
 __all__ = [
+    "Condition",
+    "Relation",
     "BindingInfo",
     "SuiteResult",
     "CheckDecorator",
