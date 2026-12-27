@@ -19,7 +19,9 @@ class CheckRunner:
     def __init__(self, checker: Checker | None = None):
         self.checker = checker if checker is not None else type(self).default_checker()
 
-    def verify(self, fn_or_binding: Callable | SpecBinding) -> CheckResult:
+    def verify(
+        self, fn_or_binding: Callable | SpecBinding, *, timeout: float | None = None
+    ) -> CheckResult:
         """For stacked declarations, verify the first binding (innermost decorator)."""
         binding = fn_or_binding
         if not isinstance(binding, SpecBinding):
@@ -45,7 +47,11 @@ class CheckRunner:
             return CheckResult(
                 Verdict.ERROR, reason=f"Operator {binding.operator} missing from {spec}"
             )
+        if binding.timeout is not None:
+            timeout = (
+                binding.timeout if timeout is None else min(timeout, binding.timeout)
+            )
         try:
-            return self.checker.check(spec, config, binding.options, binding.timeout)
+            return self.checker.check(spec, config, binding.options, timeout)
         except Exception as error:
             return CheckResult(Verdict.ERROR, reason=f"{type(error).__name__}: {error}")

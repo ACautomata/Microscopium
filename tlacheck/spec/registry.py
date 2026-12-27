@@ -14,10 +14,13 @@ class SpecRegistry:
         self.runner = CheckRunner(checker)
         self._bindings = {}
 
-    def run_all(self) -> SuiteResult:
+    def run_all(self, *, timeout: float | None = None) -> SuiteResult:
         return SuiteResult(
             [
-                (BindingInfo.capture(binding), self.runner.verify(binding))
+                (
+                    BindingInfo.capture(binding),
+                    self.runner.verify(binding, timeout=timeout),
+                )
                 for binding in self.bindings
             ]
         )

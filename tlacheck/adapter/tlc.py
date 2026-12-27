@@ -61,14 +61,19 @@ class TlcChecker:
             "tlc2.TLC",
             "-noGenerateSpecTE",
             "-workers",
-            "1",
+            str(options.workers),
             "-config",
             str(config.absolute()),
-            str(spec.absolute()),
         ]
+        if not options.check_deadlock:
+            command.append("-deadlock")
+        if options.depth is not None:
+            command.extend(["-depth", str(options.depth)])
         try:
             with TemporaryDirectory() as metadir:
-                command[-1:-1] = ["-metadir", metadir]
+                command.extend(
+                    ["-metadir", metadir, str(spec.absolute()), *options.extra_args]
+                )
                 process = self.run(command, timeout)
         except subprocess.TimeoutExpired as error:
             return CheckResult(
