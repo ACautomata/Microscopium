@@ -2,18 +2,24 @@ import argparse
 import sys
 from contextlib import redirect_stdout
 
-from tlacheck import BindingInfo, SpecRegistry, Verdict
+from microscopium import BindingInfo, SpecRegistry, Verdict
 
 
 class CommandLine:
     def __init__(self):
-        self.parser = argparse.ArgumentParser(prog="tlacheck")
+        self.parser = argparse.ArgumentParser(prog="microscopium")
         commands = self.parser.add_subparsers(dest="command", required=True)
         listing = commands.add_parser("list", help="List discovered spec bindings")
         run = commands.add_parser("run", help="Check discovered specs")
         run.add_argument("--json", action="store_true", help="Emit a JSON suite result")
         run.add_argument("--no-cache", action="store_true", help="Force fresh checks")
         for command in (listing, run):
+            command.add_argument(
+                "--language",
+                action="append",
+                choices=("tla", "lean"),
+                help="Select a language (repeatable)",
+            )
             command.add_argument(
                 "--exclude",
                 action="append",
@@ -38,8 +44,17 @@ class CommandLine:
         except Exception as error:
             self.parser.error(f"cannot collect {target!r}: {error}")
 
+        bindings = [
+            binding
+            for binding in registry.bindings
+            if not args.language or binding.language in args.language
+        ]
+        if not bindings and not getattr(args, "json", False):
+            print("0 bindings")
+            return 0
+
         if args.command == "run":
-            suite = registry.run_all(force=args.no_cache)
+            suite = registry.runner.verify_all(bindings, force=args.no_cache)
             if args.json:
                 print(suite.to_json())
             else:
@@ -47,6 +62,13 @@ class CommandLine:
                     print(result.verdict, self.describe(info))
                     if result.reason:
                         print(result.reason)
+                    if info.language == "lean":
+                        if result.raw_output and result.raw_output != result.reason:
+                            print(result.raw_output.rstrip())
+                        if result.lean_version:
+                            print(result.lean_version)
+                        if result.axioms:
+                            print("Axioms:", ", ".join(result.axioms))
                     if result.trace:
                         for index, state in enumerate(result.trace.states, 1):
                             print(
@@ -58,16 +80,24 @@ class CommandLine:
                     elif result.verdict == Verdict.VIOLATED:
                         print(result.raw_output)
             verdicts = {result.verdict for _, result in suite.entries}
-            if verdicts & {Verdict.VIOLATED, Verdict.ERROR, Verdict.TIMEOUT}:
+            if verdicts & {
+                Verdict.UNPROVEN,
+                Verdict.VIOLATED,
+                Verdict.ERROR,
+                Verdict.TIMEOUT,
+            }:
                 return 1
             return 3 if Verdict.UNAVAILABLE in verdicts else 0
 
-        for binding in registry.bindings:
+        for binding in bindings:
             print(self.describe(BindingInfo.capture(binding)))
         return 0
 
     def describe(self, info: BindingInfo) -> str:
-        return f"{info.module}.{info.function} {info.spec} ({info.config}) operator={info.operator}"
+        if info.language == "lean":
+            target = f" theorem={info.theorem}" if info.theorem is not None else ""
+            return f"{info.module}.{info.function} lean {info.spec}{target}"
+        return f"{info.module}.{info.function} tla {info.spec} ({info.config}) operator={info.operator}"
 
 
 def main() -> int:

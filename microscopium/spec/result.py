@@ -1,13 +1,14 @@
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 
-from tlacheck.spec.binding import CheckOptions, SpecBinding
+from microscopium.spec.binding import CheckOptions, SpecBinding
 
 
 class Verdict(StrEnum):
     PASSED = "PASSED"
     VIOLATED = "VIOLATED"
+    UNPROVEN = "UNPROVEN"
     ERROR = "ERROR"
     TIMEOUT = "TIMEOUT"
     UNAVAILABLE = "UNAVAILABLE"
@@ -26,6 +27,9 @@ class CheckResult:
     reason: str | None = None
     raw_output: str = ""
     trace: CounterexampleTrace | None = None
+    lean_version: str | None = None
+    axioms: list[str] = field(default_factory=list)
+    untrusted_axioms: list[str] = field(default_factory=list)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -57,12 +61,17 @@ class BindingInfo:
     operator: str
     timeout: float | None
     options: CheckOptions
+    language: str = "tla"
+    theorem: str | None = None
+    trusted_axioms: tuple[str, ...] = ()
+    project_root: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
 
     @classmethod
     def capture(cls, binding: SpecBinding) -> "BindingInfo":
+        lean = binding.lean
         return cls(
             binding.function.__module__,
             binding.function.__qualname__,
@@ -71,6 +80,10 @@ class BindingInfo:
             binding.operator,
             binding.timeout,
             binding.options,
+            binding.language,
+            lean.theorem if lean else None,
+            tuple(lean.trusted_axioms) if lean else (),
+            str(lean.project_root) if lean and lean.project_root is not None else None,
         )
 
 
@@ -94,6 +107,7 @@ class SuiteResult:
         for item in json.loads(text)["entries"]:
             binding = item["binding"]
             binding["options"] = CheckOptions(**binding["options"])
+            binding["trusted_axioms"] = tuple(binding.get("trusted_axioms", ()))
             entries.append(
                 (BindingInfo(**binding), CheckResult.from_dict(item["result"]))
             )

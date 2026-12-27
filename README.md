@@ -1,14 +1,16 @@
 # Microscopium
 
-`tlacheck`：通过 `@check` 装饰器把 Python 函数链接到手写 TLA+ 规格并运行 TLC 检查的库。领域术语见 [`GLOSSARY.md`](GLOSSARY.md)，设计决策见 [`docs/adr/`](docs/adr/)。
+`microscopium`：通过 `@check` 装饰器把 Python 函数链接到手写规格，运行 TLC 模型检验或 Lean 4 证明检查的库。领域术语见 [`GLOSSARY.md`](GLOSSARY.md)，设计决策见 [`docs/adr/`](docs/adr/)。
 
 ## 局限：通过检查意味着什么？
 
-**TLC 检验的是手写模型。绑定只声明对应关系，无法证明 Python 函数符合规格。**
+**检查只针对手写模型或证明。绑定只声明对应关系，无法证明 Python 函数符合规格。**
 即使函数改错了，只要模型没变，检查仍可能通过。装饰器原样返回函数，不记录调用轨迹，
 也不从代码生成规格或从函数签名推导配置常量。请另写 Python 测试来覆盖实现。
 
 ## 安装
+
+Lean 4 用户请参阅 [Lake 项目和 Mathlib 使用说明](docs/lean-projects.md)。
 
 在仓库根目录、Python 3.11+ 虚拟环境中任选一条命令。核心库没有第三方运行时依赖。
 
@@ -28,9 +30,9 @@ jar（跳过下载和校验）。工具链不可用时，结果会给出下载�
 再创建 `test_toggle.py`：
 
 ```python
-from tlacheck import check
+from microscopium import TLA, check
 
-@check(spec="Tiny.tla", config="pass.cfg", operator="Next")
+@check(TLA("Tiny.tla", config="pass.cfg", operator="Next"))
 def advance(x):
     return 1 - x
 ```
@@ -43,24 +45,45 @@ def advance(x):
 ### CLI 和 pytest
 
 ```sh
-tlacheck list test_toggle.py
-tlacheck run test_toggle.py
-tlacheck run --json --no-cache test_toggle.py
-python -m pytest --tla -v test_toggle.py
+microscopium list test_toggle.py
+microscopium run test_toggle.py
+microscopium run --json --no-cache test_toggle.py
+python -m pytest --microscopium -v test_toggle.py
 ```
 
 **扫描会导入模块并执行顶层代码。** 只指定可信且可安全导入的目标。
 `list` 和 `run` 都接受模块名、包名、文件或目录，省略目标会扫描当前目录。
 用可重复的 `--exclude` 排除相对路径或路径组件，例如
-`tlacheck list --exclude '.venv' --exclude 'scripts' .`。
+`microscopium list --exclude '.venv' --exclude 'scripts' .`。
 
-`run` 退出码为 0（全部通过或没有绑定）、1（存在违反、错误或超时）、
+`run` 退出码为 0（全部通过或没有绑定）、1（存在违反、未证明、错误或超时）、
 2（用法或收集错误）、3（有工具链不可用且没有退出码 1 的失败）。
 `--json` 输出可用 `SuiteResult.from_json` 读取。
 
-pytest 仅在加了 `--tla` 时为已收集的测试模块中定义的绑定生成测试项，
+pytest 仅在加了 `--microscopium` 时为已收集的测试模块中定义的绑定生成测试项，
 不会额外扫描源码目录。每条绑定对应一个测试项，非 `PASSED` 即失败，
 报告会展示反例或失败详情。仅导入其他模块的函数不会为它生成测试项。
+
+要同时检查 Lean 证明，在同一目录创建 `Tiny.lean`：
+
+```lean
+theorem Tiny.advance : 1 - 0 = 1 := by decide
+```
+
+将 `test_toggle.py` 改成：
+
+```python
+from microscopium import Lean, TLA, check
+
+@check(TLA("Tiny.tla", config="pass.cfg", operator="Next"))
+@check(Lean("Tiny.lean", theorem="Tiny.advance"))
+def advance(x):
+    return 1 - x
+```
+
+安装 Lean 4 后运行 `python -m pytest --microscopium -v test_toggle.py`。
+`test_lean` 和 `test_tla` 分别标明定理名和配置文件。把 `by decide` 改为
+`by sorry`，Lean 项会报告 `UNPROVEN` 和 `sorryAx`，TLC 项仍会执行。
 
 ### Python API
 
@@ -68,10 +91,12 @@ pytest 仅在加了 `--tla` 时为已收集的测试模块中定义的绑定生�
 
 ```python
 from test_toggle import advance
-from tlacheck import CheckRunner, SpecRegistry, Verdict
+from microscopium import CheckRunner, SpecRegistry, Verdict
 
-result = CheckRunner().verify(advance, timeout=30)
-assert result.verdict == Verdict.PASSED, result.reason or result.raw_output
+suite = CheckRunner().verify(advance, timeout=30)
+for binding, result in suite.entries:
+    print(binding.language, result.verdict)
+    assert result.verdict == Verdict.PASSED, result.reason or result.raw_output
 
 registry = SpecRegistry()
 registry.collect(advance)
@@ -79,22 +104,25 @@ for binding, outcome in registry.run_all(force=True).entries:
     print(binding.function, outcome.verdict, outcome.trace)
 ```
 
-- 裸 `@check` 默认使用函数源文件旁的 `specs/<函数名>.tla`、规格同目录同名的
+- `@check(TLA())` 默认使用函数源文件旁的 `specs/<函数名>.tla`、规格同目录同名的
   `.cfg` 和原样函数名作为 operator。显式相对路径均相对于函数所在目录。
   用于方法时，将 `@check` 写在最靠近 `def` 的位置。
-- 叠加装饰器时，`verify(函数)` 只检查最内层绑定。可将 `registry.bindings`
-  中的单条绑定传给 `verify`。收集器也接受类、模块、包和目录，按规格路径、
-  配置路径与 operator 去重，保留首条。`run_all()` 依次检查全部绑定，失败后继续。
-- 每条绑定默认限时 300 秒。`verify` 或 `run_all` 的 `timeout` 是每次 TLC
-  运行的额外上限，取两个有效上限的较小值。`None` 表示该层不设限，
-  所以要完全取消时限需用 `@check(timeout=None)` 并省略调用时的上限。
+- `verify(函数)` 按装饰器从内到外的顺序执行全部绑定，返回 `SuiteResult`。
+  `verify(registry.bindings[0])` 仅执行选中的绑定，返回 `CheckResult`。
+  收集器也接受类、模块、包和目录。同一绑定重复收集时只保留一次，
+  分别声明的绑定即使参数相同也会保留。`run_all()` 逐条执行，失败后继续。
+- TLA+ 绑定默认限时 300 秒，Lean 绑定默认不限时。`verify` 和 `run_all` 的
+  `timeout` 对每条绑定单独生效，与绑定时限取较小值。`None` 表示该层不设限。
+  Lean 的时限包含工具探测、构建、编译和审计。
 
 ## 缓存与复查
 
-工具链和结果默认保存在 `~/.cache/tlacheck/`，可用 `TLACHECK_CACHE_DIR` 更改。
-结果缓存依据规格与配置内容、全部 `CheckOptions`、工具版本和覆盖 jar 的内容。
+TLC 工具链和结果默认保存在 `~/.cache/tlacheck/`，可用 `TLACHECK_CACHE_DIR` 更改。
+仅 TLC 使用结果缓存，依据规格与配置内容、全部 `CheckOptions`、工具版本和覆盖 jar 的内容。
 TLC 返回的 `PASSED`、`VIOLATED` 和 `ERROR` 可被复用；超时、工具链不可用
 和前置检查失败不会写入缓存。
+
+Lean 每次都重新审计证明。Lake 可复用依赖的构建产物，`--no-cache` 和 `force=True` 不影响 Lake。
 
 **外部依赖可能使缓存过期。** 被引用的其他 TLA+ 模块、外部数据和超时上限
 不参与缓存键。依赖变化后可用 `--no-cache` 或 `force=True` 跳过读写；
@@ -107,7 +135,7 @@ TLC 返回的 `PASSED`、`VIOLATED` 和 `ERROR` 可被复用；超时、工具�
 ```sh
 python -m pip install -e '.[pytest]'
 make check
-TLACHECK_INTEGRATION=1 make check
+MICROSCOPIUM_INTEGRATION=1 make check
 ```
 
 最后一条命令会使用真实 TLC，覆盖 API、安装后的 CLI 和 pytest 插件自动发现。
