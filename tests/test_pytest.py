@@ -42,6 +42,7 @@ def advance():
                 os.environ,
                 PYTHONPATH=str(Path(__file__).resolve().parents[1]),
                 PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+                TLACHECK_CACHE_DIR=str(self.root / ".cache"),
             ),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -68,7 +69,7 @@ def advance():
     def test_displays_counterexample_and_runs_remaining_bindings(self):
         (self.root / "Model.tla").write_text("advance == TRUE")
         for name in ("Model.cfg", "large.cfg"):
-            (self.root / name).touch()
+            (self.root / name).write_text(name)
         (self.root / "conftest.py").write_text(
             """from tlacheck import CheckRunner, CheckResult, CounterexampleTrace, Verdict
 
