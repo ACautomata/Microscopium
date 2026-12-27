@@ -118,14 +118,14 @@ class Manifest:
         changes = []
         for key in sorted(old.keys() | new.keys()):
             left, right = old.get(key), new.get(key)
-            if left == right:
-                continue
             if left is None:
                 kinds = ["added"]
             elif right is None:
                 kinds = ["removed"]
             else:
                 kinds = self._changes(left, right)
+                if not kinds:
+                    continue
             changes.append({"id": key, "kinds": kinds, "before": left, "after": right})
         return {"schema_version": 1, "changes": changes}
 
@@ -147,7 +147,8 @@ class Manifest:
             if left[field] != right[field]
         ]
         before, after = left["implementation"], right["implementation"]
-        if before != after:
+        same_source = before["raw"] is not None and before["raw"] == after["raw"]
+        if before != after and not same_source:
             if not (before["ast"] and after["ast"]):
                 kinds.append("implementation")
             elif before["ast"] != after["ast"]:

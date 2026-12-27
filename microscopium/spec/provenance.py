@@ -88,7 +88,7 @@ class Provenance:
         project = Path(__file__).resolve().parents[2] / "pyproject.toml"
         if project.is_file():
             try:
-                declared = tomllib.loads(project.read_text())["project"]
+                declared = tomllib.loads(project.read_text(encoding="utf-8"))["project"]
                 if declared["name"] == "microscopium":
                     return declared["version"]
             except (OSError, ValueError, KeyError, TypeError):
@@ -127,7 +127,7 @@ class Provenance:
     @staticmethod
     def _binding_call(func, namespace):
         if isinstance(func, ast.Name):
-            return func.id == "check" or namespace.get(func.id) is check
+            return namespace.get(func.id) is check
         return (
             isinstance(func, ast.Attribute)
             and func.attr == "check"
@@ -151,7 +151,9 @@ class Provenance:
             root = self.binding.lake_root()
             if not root:
                 return None
-            manifest = json.loads((root / "lake-manifest.json").read_text())
+            manifest = json.loads(
+                (root / "lake-manifest.json").read_text(encoding="utf-8")
+            )
             if isinstance(manifest, dict):
                 for package in manifest.get("packages", []):
                     if isinstance(package, dict) and package.get("name") == "mathlib":

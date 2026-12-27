@@ -65,6 +65,30 @@ class TestDiff(unittest.TestCase):
                 (change,) = versions[0].diff(version)["changes"]
                 self.assertEqual(change["kinds"], ["renamed", "theorem"])
 
+    def test_foreign_check_decorator_is_part_of_implementation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            versions = []
+            for index in range(2):
+                source = Path(directory) / f"foreign_check_{index}.py"
+                source.write_text(
+                    "from microscopium import Lean, Relation, check as verify\n"
+                    "def check(value): return lambda fn: fn\n"
+                    "@verify(Lean(project='demo', module='Demo', theorem='Demo.ok'), "
+                    "relation=Relation('r', 'ok'))\n"
+                    f"@check({index})\n"
+                    "def run(x): return x\n"
+                )
+                self.addCleanup(sys.modules.pop, source.stem, None)
+                versions.append(Manifest.build(SpecRegistry().collect(source)))
+            (change,) = versions[0].diff(versions[1])["changes"]
+            self.assertIn("syntax", change["kinds"])
+
+    def test_identical_source_ignores_interpreter_ast_differences(self):
+        after = Manifest.from_json(self.before.to_json())
+        self.assertIsNotNone(self.row["implementation"]["raw"])
+        after.relations[0]["implementation"]["ast"] = "0" * 64
+        self.assertEqual(self.before.diff(after)["changes"], [])
+
     def test_source_changes_keep_both_raw_digests(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -196,7 +196,7 @@ class LeanChecker:
                     audit.stdout,
                     lean_version=version,
                 )
-            data = json.loads(report.read_text())
+            data = json.loads(report.read_text(encoding="utf-8"))
             if (
                 type(data["theorems"]) is not int
                 or not isinstance(data["axioms"], list)

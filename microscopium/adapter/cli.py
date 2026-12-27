@@ -69,8 +69,8 @@ class CommandLine:
         args = self.parser.parse_args()
         if args.command == "diff":
             try:
-                before = Manifest.from_json(args.before.read_text())
-                after = Manifest.from_json(args.after.read_text())
+                before = Manifest.from_json(args.before.read_text(encoding="utf-8"))
+                after = Manifest.from_json(args.after.read_text(encoding="utf-8"))
                 print(json.dumps(before.diff(after), sort_keys=True))
             except (OSError, ValueError) as error:
                 self.parser.error(f"cannot compare manifests: {error}")
@@ -95,7 +95,9 @@ class CommandLine:
         ]
         if getattr(args, "evidence", None):
             try:
-                registry.runner.evidence = Evidence.parse(args.evidence.read_text())
+                registry.runner.evidence = Evidence.parse(
+                    args.evidence.read_text(encoding="utf-8")
+                )
             except (OSError, ValueError) as error:
                 self.parser.error(f"cannot load evidence: {error}")
         if args.command == "manifest":

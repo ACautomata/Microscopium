@@ -76,7 +76,9 @@ class TestReport(unittest.TestCase):
                 "def inferred_example(): pass\n"
             )
             evidence = root / "tests.json"
-            evidence.write_text('{"t":{"status":"failed","reason":"bad input"}}')
+            evidence.write_text(
+                '{"t":{"status":"failed","reason":"预期 2"}}', encoding="utf-8"
+            )
             run = subprocess.run(
                 [
                     sys.executable,
@@ -92,7 +94,13 @@ class TestReport(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                env={**os.environ, "PATH": directory},
+                env={
+                    **os.environ,
+                    "PATH": directory,
+                    "LC_ALL": "C",
+                    "PYTHONUTF8": "0",
+                    "PYTHONIOENCODING": "utf-8",
+                },
             )
             self.assertEqual(run.returncode, 1, run)
             suite = SuiteResult.from_json(run.stdout)
@@ -107,7 +115,7 @@ class TestReport(unittest.TestCase):
                 "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             )
             self.assertIsNone(result.lean_version)
-            self.assertEqual(info.tests["t"]["reason"], "bad input")
+            self.assertEqual(info.tests["t"]["reason"], "预期 2")
             self.assertNotIn(directory, json.dumps(info.to_dict()))
 
     def test_checkout_version_and_legacy_reports(self):
