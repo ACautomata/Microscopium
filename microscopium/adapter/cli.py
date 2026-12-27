@@ -95,20 +95,20 @@ class CommandLine:
             for binding in registry.bindings
             if not args.language or binding.language in args.language
         ]
+        if getattr(args, "evidence", None):
+            try:
+                registry.runner.evidence = Evidence.parse(args.evidence.read_text())
+            except (OSError, ValueError) as error:
+                self.parser.error(f"cannot load evidence: {error}")
         if args.command == "manifest":
             try:
-                evidence = (
-                    Evidence.from_json(args.evidence.read_text())
-                    if args.evidence
-                    else {}
-                )
                 result = Manifest.build(
                     bindings,
                     projects=registry.runner.projects,
                     strict=args.strict,
                     required=args.require,
                     required_functions=args.require_function,
-                    evidence=evidence,
+                    evidence=registry.runner.evidence.records,
                 )
             except (OSError, ValueError) as error:
                 self.parser.error(str(error))
@@ -120,11 +120,6 @@ class CommandLine:
             return 0
 
         if args.command == "run":
-            if args.evidence:
-                try:
-                    registry.runner.evidence = Evidence.parse(args.evidence.read_text())
-                except (OSError, ValueError) as error:
-                    self.parser.error(f"cannot load evidence: {error}")
             suite = registry.runner.verify_all(bindings, force=args.no_cache)
             if args.json:
                 print(suite.to_json())

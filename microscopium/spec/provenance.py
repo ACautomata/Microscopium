@@ -3,13 +3,14 @@ import hashlib
 import inspect
 import json
 import subprocess
+import sys
 import textwrap
 import tomllib
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 
-from microscopium.spec.binding import SpecBinding
+from microscopium.spec.binding import SpecBinding, check
 
 
 @dataclass(frozen=True)
@@ -97,30 +98,41 @@ class Provenance:
         digest = {"algorithm": "sha256", "raw": None, "ast": None}
         try:
             source = inspect.getsource(binding.function)
-            digest["raw"] = hashlib.sha256(source.encode()).hexdigest()
             node = ast.parse(textwrap.dedent(source)).body[0]
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                node.decorator_list = [
-                    decorator
-                    for decorator in node.decorator_list
-                    if not (
-                        isinstance(decorator, ast.Call)
-                        and ast.unparse(decorator.func)
-                        in ("check", "microscopium.check")
-                    )
-                ]
+                namespace = inspect.unwrap(binding.function).__globals__
+                lines = source.splitlines(keepends=True)
+                for decorator in reversed(node.decorator_list):
+                    if isinstance(decorator, ast.Call) and Provenance._binding_call(
+                        decorator.func, namespace
+                    ):
+                        del lines[decorator.lineno - 1 : decorator.end_lineno]
+                        node.decorator_list.remove(decorator)
+                digest["raw"] = hashlib.sha256("".join(lines).encode()).hexdigest()
                 digest["ast"] = hashlib.sha256(ast.dump(node).encode()).hexdigest()
         except (OSError, TypeError, SyntaxError, ValueError, IndexError):
             pass
         return digest
 
     @staticmethod
+    def _binding_call(func, namespace):
+        if isinstance(func, ast.Name):
+            return func.id == "check" or namespace.get(func.id) is check
+        return (
+            isinstance(func, ast.Attribute)
+            and func.attr == "check"
+            and isinstance(func.value, ast.Name)
+            and namespace.get(func.value.id) is sys.modules["microscopium"]
+        )
+
+    @staticmethod
     def proof(binding: SpecBinding) -> dict:
         raw = None
         if binding.spec:
             try:
-                raw = hashlib.sha256(binding.spec.read_bytes()).hexdigest()
-            except OSError:
+                if binding.spec.is_file():
+                    raw = hashlib.sha256(binding.spec.read_bytes()).hexdigest()
+            except (OSError, ValueError):
                 pass
         return {"algorithm": "sha256", "raw": raw}
 

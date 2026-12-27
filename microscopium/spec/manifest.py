@@ -31,19 +31,33 @@ class Manifest:
         runner = CheckRunner(projects=projects)
         records = Evidence({} if evidence is None else evidence).records
         by_id = {}
+        unidentified = []
         for binding in bindings:
             relation, lean = binding.relation, binding.lean
-            if not relation or not lean or not lean.module:
+            if not lean or not lean.module:
+                continue
+            fn = binding.function
+            name = f"{fn.__module__}.{fn.__qualname__}"
+            if not relation:
+                if strict:
+                    unidentified.append(
+                        {
+                            "reason": "missing_relation_id",
+                            "function": name,
+                            "project": lean.project,
+                            "module": lean.module,
+                            "theorem": lean.theorem,
+                        }
+                    )
                 continue
             if relation.id in by_id:
                 raise ValueError(f"Duplicate relation id {relation.id!r}")
-            fn = binding.function
             try:
                 resolved = runner.resolve(binding)
             except (OSError, ValueError, RuntimeError):
                 resolved = replace(binding, spec=None)
             by_id[relation.id] = relation.to_dict() | {
-                "function": f"{fn.__module__}.{fn.__qualname__}",
+                "function": name,
                 "project": lean.project,
                 "module": lean.module,
                 "theorem": lean.theorem,
@@ -51,7 +65,7 @@ class Manifest:
                 "proof": Provenance.proof(resolved),
             }
         rows = [by_id[key] for key in sorted(by_id)]
-        gaps = []
+        gaps = sorted(unidentified, key=json.dumps)
         if strict:
             for row in rows:
                 if not row["proof"]["raw"]:
@@ -162,7 +176,46 @@ class Manifest:
             raise ValueError("Invalid manifest or unsupported schema version")
         manifest = cls(data["relations"], data["coverage"])
         manifest._index()
+        manifest._validate_coverage()
         return manifest
+
+    def _validate_coverage(self):
+        coverage = self.coverage
+        gaps = coverage.get("gaps")
+        if (
+            coverage.keys()
+            != {"passed", "strict", "required", "required_functions", "gaps"}
+            or not isinstance(coverage["strict"], bool)
+            or not isinstance(gaps, list)
+            or coverage["passed"] != (not gaps)
+        ):
+            raise ValueError("Invalid manifest coverage")
+        for field in ("required", "required_functions"):
+            targets = coverage[field]
+            if not isinstance(targets, list) or not all(
+                isinstance(target, str) and target.strip() for target in targets
+            ):
+                raise ValueError(f"Invalid manifest coverage {field}")
+        fields = {
+            "empty": set(),
+            "missing_relation": {"id"},
+            "missing_function": {"function"},
+            "missing_relation_id": {"function", "project", "module", "theorem"},
+            "unresolved_module": {"id"},
+            "unresolved_function": {"id"},
+            "test_missing": {"id", "test"},
+            "test_failed": {"id", "test"},
+            "test_skipped": {"id", "test"},
+        }
+        for gap in gaps:
+            if (
+                not isinstance(gap, dict)
+                or not all(
+                    isinstance(value, str) and value.strip() for value in gap.values()
+                )
+                or gap.keys() - {"reason"} != fields.get(gap.get("reason"))
+            ):
+                raise ValueError("Invalid manifest coverage gap")
 
     def _index(self):
         rows = {}

@@ -102,6 +102,10 @@ class CheckRunner:
         timeout: float | None = None,
         force: bool = False,
     ) -> SuiteResult:
+        bindings = tuple(bindings)
+        relations = {}
+        for binding in bindings:
+            binding.register_relation(relations)
         entries = []
         for binding in bindings:
             resolved, result = self._run(binding, timeout, force)

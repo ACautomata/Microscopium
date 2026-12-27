@@ -55,6 +55,19 @@ class SpecBinding:
     resolved_root: Path | None = None
     relation: Relation | None = None
 
+    def register_relation(self, relations):
+        if self.relation is None:
+            return
+        key = self.relation.id
+        if key in relations:
+            first, second = relations[key].function, self.function
+            raise ValueError(
+                f"Duplicate relation id {key!r} on "
+                f"{first.__module__}.{first.__qualname__} and "
+                f"{second.__module__}.{second.__qualname__}"
+            )
+        relations[key] = self
+
     @property
     def language(self) -> str:
         return "lean" if self.lean else "tla"

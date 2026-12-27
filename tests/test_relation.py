@@ -1,6 +1,6 @@
 import unittest
 
-from microscopium import Condition, Lean, Relation, SpecRegistry, check
+from microscopium import CheckRunner, Condition, Lean, Relation, SpecRegistry, check
 
 
 class TestRelation(unittest.TestCase):
@@ -88,3 +88,11 @@ class TestRelation(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "one.*first.*third"):
             registry.collect(third)
+
+    def test_runner_rejects_duplicate_ids_on_one_function(self):
+        @check(self.proof, relation=Relation("one", "first"))
+        @check(self.proof, relation=Relation("one", "second"))
+        def example(): ...
+
+        with self.assertRaisesRegex(ValueError, "one.*example"):
+            CheckRunner().verify(example)

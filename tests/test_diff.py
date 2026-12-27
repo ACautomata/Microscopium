@@ -47,6 +47,24 @@ class TestDiff(unittest.TestCase):
             ],
         )
 
+    def test_binding_changes_leave_implementation_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            versions = []
+            for index, alias in enumerate(["check", "check", "verify"]):
+                source = Path(directory) / f"binding_version_{index}.py"
+                source.write_text(
+                    f"from microscopium import Lean, Relation, check as {alias}\n"
+                    f"@{alias}(\n"
+                    f"    Lean(project='demo', module='Demo', theorem='Demo.t{index}'),\n"
+                    "    relation=Relation('r', 'ok'))\n"
+                    "def run(x): return x\n"
+                )
+                self.addCleanup(sys.modules.pop, source.stem, None)
+                versions.append(Manifest.build(SpecRegistry().collect(source)))
+            for version in versions[1:]:
+                (change,) = versions[0].diff(version)["changes"]
+                self.assertEqual(change["kinds"], ["renamed", "theorem"])
+
     def test_source_changes_keep_both_raw_digests(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -84,6 +102,10 @@ class TestDiff(unittest.TestCase):
         for invalid in [
             {},
             valid | {"schema_version": 2},
+            valid | {"coverage": {"passed": True}},
+            valid | {"coverage": valid["coverage"] | {"passed": False}},
+            valid | {"coverage": valid["coverage"] | {"required": "r"}},
+            valid | {"coverage": valid["coverage"] | {"gaps": [{}], "passed": False}},
             valid | {"relations": [self.row, self.row]},
             valid | {"relations": [{}]},
             valid | {"relations": [self.row | {"proof": {}}]},

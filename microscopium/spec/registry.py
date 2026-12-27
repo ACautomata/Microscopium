@@ -60,14 +60,7 @@ class SpecRegistry:
                     self._visit(member)
             return
         for binding in getattr(target, "__microscopium__", ()):
-            if binding.relation is not None:
-                key = binding.relation.id
-                previous = self._relations.setdefault(key, binding)
-                if previous is not binding:
-                    first, second = previous.function, binding.function
-                    raise ValueError(
-                        f"Duplicate relation id {key!r} on "
-                        f"{first.__module__}.{first.__qualname__} and "
-                        f"{second.__module__}.{second.__qualname__}"
-                    )
-            self._bindings.setdefault(id(binding), binding)
+            if id(binding) in self._bindings:
+                continue
+            binding.register_relation(self._relations)
+            self._bindings[id(binding)] = binding

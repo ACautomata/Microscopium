@@ -159,3 +159,23 @@ class TestManifest(unittest.TestCase):
             result = Manifest.build([resolved], strict=True, required=iter(["r"]))
             self.assertFalse(result.passed)
             self.assertEqual(result.coverage["required"], ["r"])
+
+    def test_strict_coverage_reports_unidentified_modules_only(self):
+        proof = Lean(project="demo", module="Demo", theorem="Demo.ok")
+
+        @check(proof, relation=Relation("r", "ok"))
+        @check(proof)
+        @check(Lean("legacy.lean"))
+        def example(): ...
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Demo.lean").touch()
+            result = Manifest.build(
+                SpecRegistry().collect(example), strict=True, projects={"demo": root}
+            )
+            self.assertFalse(result.passed)
+            (gap,) = result.coverage["gaps"]
+            self.assertEqual(gap["reason"], "missing_relation_id")
+            self.assertEqual(gap["module"], "Demo")
+            self.assertTrue(gap["function"].endswith("example"))

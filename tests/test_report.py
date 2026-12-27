@@ -106,3 +106,66 @@ class TestReport(unittest.TestCase):
             Evidence.from_json('{"t":{"status":"failed"},"t":{"status":"passed"}}')
         with self.assertRaisesRegex(ValueError, "test"):
             CheckRunner(evidence={"test": {"status": "unknown"}})
+
+    def test_invalid_path_does_not_abort_later_checks(self):
+        @check(Lean("example.lean"))
+        @check(Lean("bad\0.lean"))
+        def example(): ...
+
+        (bad, failed), (good, _) = CheckRunner().verify(example).entries
+        self.assertIsNone(bad.proof["raw"])
+        self.assertEqual(failed.verdict.name, "ERROR")
+        self.assertTrue(good.spec.endswith("example.lean"))
+
+    def test_empty_selection_still_requires_readable_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "missing.json"
+            for flags in [[], ["--json"]]:
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "microscopium.adapter.cli",
+                        "run",
+                        *flags,
+                        "--evidence",
+                        missing,
+                        directory,
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("missing.json", result.stderr)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX named pipes")
+    def test_fifo_does_not_block_later_proof_digests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            os.mkfifo(root / "pipe.lean")
+            (root / "valid.lean").write_text("theorem ok : True := trivial")
+            source = root / "batch.py"
+            source.write_text(
+                "from microscopium import Lean, check\n"
+                "@check(Lean('valid.lean'))\n"
+                "@check(Lean('pipe.lean'))\n"
+                "def example(): pass\n"
+            )
+            run = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "microscopium.adapter.cli",
+                    "run",
+                    "--json",
+                    source,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                env={**os.environ, "PATH": directory},
+            )
+            self.assertEqual(run.returncode, 1, run.stderr)
+            (pipe, _), (valid, _) = SuiteResult.from_json(run.stdout).entries
+            self.assertIsNone(pipe.proof["raw"])
+            self.assertTrue(valid.proof["raw"])
