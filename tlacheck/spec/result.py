@@ -14,10 +14,18 @@ class Verdict(StrEnum):
 
 
 @dataclass(frozen=True)
+class CounterexampleTrace:
+    """Ordered states with values preserved as TLC expressions."""
+
+    states: list[dict[str, str]]
+
+
+@dataclass(frozen=True)
 class CheckResult:
     verdict: Verdict
     reason: str | None = None
     raw_output: str = ""
+    trace: CounterexampleTrace | None = None
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -28,7 +36,14 @@ class CheckResult:
 
     @classmethod
     def from_dict(cls, data: dict) -> "CheckResult":
-        return cls(**{**data, "verdict": Verdict(data["verdict"])})
+        trace = data.get("trace")
+        return cls(
+            **{
+                **data,
+                "verdict": Verdict(data["verdict"]),
+                "trace": CounterexampleTrace(**trace) if trace is not None else None,
+            }
+        )
 
 
 @dataclass(frozen=True)

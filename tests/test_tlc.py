@@ -5,7 +5,14 @@ import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
 
-from tlacheck import CheckOptions, CheckRunner, Verdict, check
+from tlacheck import (
+    CheckOptions,
+    CheckResult,
+    CheckRunner,
+    CounterexampleTrace,
+    Verdict,
+    check,
+)
 from tlacheck.adapter.tlc import ProcessRunner, TlcChecker
 from tlacheck.adapter.toolchain import Toolchain
 
@@ -31,6 +38,8 @@ class TestTlc(unittest.TestCase):
             )
             self.assertEqual(result.verdict, verdict)
             self.assertEqual(result.raw_output, output)
+            if verdict == Verdict.VIOLATED:
+                self.assertEqual(result.trace.states, [{"x": "0"}, {"x": "1"}])
             if code:
                 self.assertTrue(result.reason)
 
@@ -75,3 +84,39 @@ class TestTlc(unittest.TestCase):
             if result.verdict == Verdict.UNAVAILABLE:
                 self.skipTest(result.reason)
             self.assertEqual(result.verdict, verdict, result)
+
+    def test_truncated_trace_retains_violation_and_diagnostic(self):
+        output = (FIXTURES / "violation.out").read_text().split("x = 1")[0]
+
+        def run(command, timeout):
+            return CompletedProcess(command, 12, output)
+
+        tools = Toolchain(jar=__file__, probe=lambda: True)
+        result = TlcChecker(toolchain=tools, run=run).check(
+            FIXTURES / "Tiny.tla", FIXTURES / "violation.cfg", CheckOptions(), 30
+        )
+        self.assertEqual(result.verdict, Verdict.VIOLATED)
+        self.assertEqual(result.raw_output, output)
+        self.assertIsNone(result.trace)
+        self.assertIn("Invariant Zero", result.reason)
+        self.assertIn("trace parsing failed", result.reason)
+
+    def test_multiple_variables_round_trip(self):
+        result = CheckResult(
+            Verdict.VIOLATED,
+            trace=CounterexampleTrace([{"x": "0", "queue": '<<"a", "b">>'}]),
+        )
+        self.assertEqual(CheckResult.from_json(result.to_json()), result)
+
+    def test_incomplete_assignment_discards_entire_trace(self):
+        output = "State 1: <Initial predicate>\n/\\ x = 0\n/\\ flag = TRUE\n\nState 2: <Next>\n/\\ x = 1\n"
+
+        def run(command, timeout):
+            return CompletedProcess(command, 12, output)
+
+        tools = Toolchain(jar=__file__, probe=lambda: True)
+        result = TlcChecker(toolchain=tools, run=run).check(
+            FIXTURES / "Tiny.tla", FIXTURES / "violation.cfg", CheckOptions(), 30
+        )
+        self.assertIsNone(result.trace)
+        self.assertIn("trace parsing failed", result.reason)
