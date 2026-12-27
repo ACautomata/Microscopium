@@ -11,6 +11,7 @@
 ## 安装
 
 Lean 4 用户请参阅 [Lake 项目和 Mathlib 使用说明](#在-lake-项目中检查-lean-4-证明)。
+模块绑定、测试证据、严格覆盖与差异比较见 [Lake 完整示例](examples/lake/README.md)。
 
 在仓库根目录、Python 3.11+ 虚拟环境中任选一条命令。核心库没有第三方运行时依赖。
 

@@ -1,0 +1,3 @@
+name = "demo"
+[[lean_lib]]
+name = "Demo"
