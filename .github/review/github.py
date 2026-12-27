@@ -273,5 +273,5 @@ class GitHub:
             run
             for run in data.get("workflow_runs", [])
             if run.get("name") == AI_REVIEW_WORKFLOW
-            and run.get("event") == "pull_request_target"
+            and run.get("event") == "pull_request"
         ]
