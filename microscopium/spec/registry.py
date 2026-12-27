@@ -18,6 +18,7 @@ class SpecRegistry:
     ):
         self.runner = CheckRunner(checker, cache=cache)
         self._bindings = {}
+        self._relations: dict[str, SpecBinding] = {}
 
     def run_all(
         self, *, timeout: float | None = None, force: bool = False
@@ -59,4 +60,7 @@ class SpecRegistry:
                     self._visit(member)
             return
         for binding in getattr(target, "__microscopium__", ()):
-            self._bindings.setdefault(id(binding), binding)
+            if id(binding) in self._bindings:
+                continue
+            binding.register_relation(self._relations)
+            self._bindings[id(binding)] = binding

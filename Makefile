@@ -19,6 +19,7 @@ AUTOFIX = $(PYTHON) .github/review_autofix.py
 	review-resolve review-dismiss review-restart
 
 help:
+	@echo "test-lean-compat       - test Audit.lean with LEAN_VERSION on PATH"
 	@echo "help                   - list available tasks"
 	@echo "hooks                  - enable local git hooks (core.hooksPath = .githooks)"
 	@echo "lint                   - run git-flow lint and Python rules lint"
@@ -77,6 +78,11 @@ test:
 	fi
 
 check: lint test
+
+.PHONY: test-lean-compat
+test-lean-compat:
+	@test -n "$(LEAN_VERSION)"
+	$(PYTHON) -m unittest discover -s tests -k test_audit_compatibility
 
 hook-pre-commit:
 	$(LINT_GIT) branch

@@ -53,7 +53,8 @@ unsafe def main (args : List String) : IO UInt32 := do
       for ax in ← collectAxioms n do
         axioms := axioms.insert ax
     let result := Json.mkObj [
-      ("theorems", toJson (decls.filter fun (n, c) => c.isTheorem && declRangeExt.contains env n).size),
+      ("theorems", toJson (decls.filter fun (n, c) =>
+        (c matches .thmInfo _) && declRangeExt.contains env n).size),
       ("axioms", toJson (axioms.toList.map Name.toString))]
     IO.FS.writeFile report result.compress
     ).toIO ctx {env}
