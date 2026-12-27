@@ -48,6 +48,12 @@ class Proof:
 
 
 class TestRunner(unittest.TestCase):
+    def test_verify_rejects_an_unbound_function(self):
+        def unbound(): ...
+
+        with self.assertRaisesRegex(ValueError, "unbound.*no.*bindings"):
+            CheckRunner().verify(unbound)
+
     def test_call_timeout_caps_the_binding_without_changing_options(self):
         options = CheckOptions(
             workers=4, check_deadlock=False, depth=5, extra_args=["-gzip"]

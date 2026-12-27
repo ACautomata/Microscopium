@@ -146,13 +146,13 @@ class CheckRunner:
         timeout: float | None = None,
         force: bool = False,
     ) -> CheckResult | SuiteResult:
-        """Check a single binding or all declarations on a function in collection order."""
+        """Check one binding or all declarations. Unbound functions raise ValueError."""
         if not isinstance(fn_or_binding, SpecBinding):
-            return self.verify_all(
-                getattr(fn_or_binding, "__microscopium__", ()),
-                timeout=timeout,
-                force=force,
-            )
+            bindings = getattr(fn_or_binding, "__microscopium__", ())
+            if not bindings:
+                name = getattr(fn_or_binding, "__qualname__", type(fn_or_binding).__name__)
+                raise ValueError(f"{name} has no @check bindings")
+            return self.verify_all(bindings, timeout=timeout, force=force)
         return self._run(fn_or_binding, timeout, force)[1]
 
     def _run(

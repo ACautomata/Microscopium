@@ -108,7 +108,7 @@ class LeanChecker:
             return CheckResult(Verdict.UNAVAILABLE, str(error), lean_version=version)
         except (OSError, ValueError, KeyError, TypeError) as error:
             return CheckResult(
-                Verdict.ERROR, f"Lean audit failed: {error}", lean_version=version
+                Verdict.ERROR, f"{version or 'Lean'} audit failed: {error}", lean_version=version
             )
 
     def is_project(self, path: Path) -> bool:
@@ -196,7 +196,10 @@ class LeanChecker:
             unsolved = audit.returncode == 10 and self.only_unsolved_goals(audit.stdout)
             if (audit.returncode or (root and compiled.returncode)) and not unsolved:
                 return CheckResult(
-                    Verdict.ERROR, audit.stdout, audit.stdout, lean_version=version
+                    Verdict.ERROR,
+                    f"{version} audit failed: {audit.stdout}",
+                    audit.stdout,
+                    lean_version=version,
                 )
             data = json.loads(report.read_text())
             if (

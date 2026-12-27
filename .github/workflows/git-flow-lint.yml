@@ -8,6 +8,29 @@ permissions:
   contents: read
 
 jobs:
+  lean-compat:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lean: ["4.26.0", "4.27.0", "4.37.1"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check Audit.lean compatibility
+        env:
+          LEAN_VERSION: ${{ matrix.lean }}
+        run: |
+          curl -fsSL --retry 3 "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/lean-$LEAN_VERSION-linux.tar.zst" |
+            tar --zstd -x -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/lean-$LEAN_VERSION-linux/bin:$PATH"
+          lean --version
+          make test-lean-compat
+
   git-flow:
     runs-on: ubuntu-latest
     steps:
