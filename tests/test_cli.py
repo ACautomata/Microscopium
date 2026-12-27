@@ -156,6 +156,7 @@ if [ "$1" = "--version" ]; then
   echo 'Lean (version 4.37.1, test)'
   exit 0
 fi
+echo '{"theorems":1,"axioms":["sorryAx"]}' > "$4"
 echo '{"severity":"error","kind":"Tactic.unsolvedGoals"}'
 exit 10
 """)

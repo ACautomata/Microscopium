@@ -6,7 +6,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from microscopium.spec.binding import Lean, SpecBinding
+from microscopium.spec.binding import SpecBinding
+from microscopium.spec.proof import ProofPolicy
 from microscopium.spec.result import CheckResult, Verdict
 
 
@@ -38,7 +39,16 @@ class LeanProcess:
                     if os.name == "posix":
                         os.killpg(process.pid, signal.SIGKILL)
                     else:
-                        process.kill()
+                        try:
+                            subprocess.run(
+                                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                capture_output=True,
+                                timeout=5,
+                            )
+                        except (OSError, subprocess.TimeoutExpired):
+                            pass
+                        if process.poll() is None:
+                            process.kill()
                 except ProcessLookupError:
                     pass
                 raise
@@ -49,8 +59,9 @@ class LeanProcess:
 
 class LeanChecker:
     def check(self, binding: SpecBinding, timeout: float | None) -> CheckResult:
-        if "sorryAx" in binding.lean.trusted_axioms:
-            return CheckResult(Verdict.ERROR, "sorryAx cannot be trusted")
+        policy = ProofPolicy(binding.lean)
+        if error := policy.validate():
+            return error
         source = binding.spec
         if not source or not source.is_file():
             return CheckResult(Verdict.ERROR, "Lean file unavailable")
@@ -80,7 +91,7 @@ class LeanChecker:
                 return CheckResult(
                     Verdict.UNAVAILABLE, probe.stdout or "Lean 4 unavailable"
                 )
-            return self.audit(source, version, process, root, binding.lean)
+            return self.audit(source, version, process, root, policy)
         except subprocess.TimeoutExpired as error:
             return CheckResult(Verdict.TIMEOUT, str(error), lean_version=version)
         except OSError as error:
@@ -107,7 +118,7 @@ class LeanChecker:
         version: str,
         process: LeanProcess,
         root: Path | None,
-        spec: Lean,
+        policy: ProofPolicy,
     ) -> CheckResult:
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "audit.json"
@@ -121,7 +132,8 @@ class LeanChecker:
                     return CheckResult(
                         Verdict.ERROR, output, output, lean_version=version
                     )
-                if json.loads(build.stdout)["name"] == "_unknown":
+                config = json.loads(build.stdout)
+                if config["name"] == "_unknown":
                     return CheckResult(
                         Verdict.ERROR,
                         f"Unknown Lake module: {source}",
@@ -129,21 +141,32 @@ class LeanChecker:
                         lean_version=version,
                     )
                 setup = report.with_name("setup.json")
-                setup.write_text(build.stdout)
                 diagnostics = build.stderr
-                # setup-file supplies server options. Lake also passes compiler-only
-                # arguments (moreLeanArgs) when checking the target itself.
-                compiled = process.run("lake", "lean", source, "--", "--json")
+                # Audit Lake's actual compiler output. setup-file alone contains
+                # server options, which can select an entirely different proof.
+                module = report.with_name("target.olean")
+                compiled = process.run(
+                    "lake", "lean", source, "--", "--json", "-o", module
+                )
                 diagnostics += compiled.stdout
                 if compiled.returncode:
-                    verdict = (
-                        Verdict.UNPROVEN
-                        if self.only_unsolved_goals(compiled.stdout)
-                        else Verdict.ERROR
-                    )
-                    return CheckResult(
-                        verdict, diagnostics, diagnostics, lean_version=version
-                    )
+                    if not self.only_unsolved_goals(compiled.stdout):
+                        return CheckResult(
+                            Verdict.ERROR,
+                            diagnostics,
+                            diagnostics,
+                            lean_version=version,
+                        )
+                else:
+                    parts = [
+                        module,
+                        module.with_suffix(".olean.server"),
+                        module.with_suffix(".olean.private"),
+                    ]
+                    config["importArts"][config["name"]] = [
+                        [str(p) for p in parts if p.exists()]
+                    ]
+                setup.write_text(json.dumps(config))
                 prefix = ["lake", "env"]
             audit = process.run(
                 *prefix,
@@ -153,15 +176,13 @@ class LeanChecker:
                 source,
                 report,
                 setup,
-                *([] if spec.theorem is None else [spec.theorem]),
+                *([] if policy.target.theorem is None else [policy.target.theorem]),
             )
             audit.stdout = diagnostics + audit.stdout
-            if audit.returncode:
-                verdict = Verdict.ERROR
-                if audit.returncode == 10 and self.only_unsolved_goals(audit.stdout):
-                    verdict = Verdict.UNPROVEN
+            unsolved = audit.returncode == 10 and self.only_unsolved_goals(audit.stdout)
+            if (audit.returncode or (root and compiled.returncode)) and not unsolved:
                 return CheckResult(
-                    verdict, audit.stdout, audit.stdout, lean_version=version
+                    Verdict.ERROR, audit.stdout, audit.stdout, lean_version=version
                 )
             data = json.loads(report.read_text())
             if (
@@ -170,38 +191,31 @@ class LeanChecker:
                 or not all(isinstance(name, str) and name for name in data["axioms"])
             ):
                 raise ValueError("Invalid Lean report")
-            if data["theorems"] < 1:
-                return CheckResult(
-                    Verdict.ERROR,
-                    "No local theorem"
-                    if spec.theorem is None
-                    else f"No local theorem named {spec.theorem!r}",
-                    audit.stdout,
-                    lean_version=version,
-                )
-            axioms = sorted(data["axioms"])
-            unknown = sorted(
-                set(axioms)
-                - {"propext", "Classical.choice", "Quot.sound"}
-                - set(spec.trusted_axioms)
-            )
-            return CheckResult(
-                Verdict.UNPROVEN if unknown else Verdict.PASSED,
-                reason=f"Untrusted axioms: {', '.join(unknown)}" if unknown else None,
-                raw_output=audit.stdout,
-                lean_version=version.strip(),
-                axioms=axioms,
-                untrusted_axioms=unknown,
+            return policy.assess(
+                theorem_count=data["theorems"],
+                dependencies=data["axioms"],
+                has_placeholder=any(
+                    message.get("kind") == "hasSorry"
+                    for message in self.messages(audit.stdout)
+                ),
+                unsolved=unsolved,
+                diagnostics=audit.stdout,
+                version=version,
             )
 
-    def only_unsolved_goals(self, output: str) -> bool:
-        found = False
+    def messages(self, output: str):
         for line in output.splitlines():
             try:
                 message = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(message, dict) and message.get("severity") == "error":
+            if isinstance(message, dict):
+                yield message
+
+    def only_unsolved_goals(self, output: str) -> bool:
+        found = False
+        for message in self.messages(output):
+            if message.get("severity") == "error":
                 if message.get("kind") != "Tactic.unsolvedGoals":
                     return False
                 found = True

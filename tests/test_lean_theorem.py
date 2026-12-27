@@ -25,6 +25,7 @@ class TestLeanTheorem(unittest.TestCase):
     def test_only_target_dependencies_are_audited(self):
         self.source.write_text(
             "theorem A.ok : True := trivial\n"
+            "example : True := sorry\n"
             "theorem unfinished : True := sorry\n"
             "theorem B.ok : True := unfinished"
         )
@@ -66,3 +67,8 @@ class TestLeanTheorem(unittest.TestCase):
             "theorem ok : True := trivial\ndef invalid : Nat := true"
         )
         self.assertEqual(self.verify("ok").verdict, Verdict.ERROR)
+
+    def test_missing_target_takes_precedence_over_unsolved_goals(self):
+        self.source.write_text("theorem t : True ∧ True := by constructor")
+        self.assertEqual(self.verify("missing").verdict, Verdict.ERROR)
+        self.assertEqual(self.verify("t").verdict, Verdict.UNPROVEN)

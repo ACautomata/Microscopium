@@ -65,27 +65,26 @@ class CheckDecorator:
                     CheckOptions(),
                     spec,
                 )
-                vars(fn).setdefault("__microscopium__", []).append(binding)
-                return fn
-            model = base / (
-                spec.path if spec.path is not None else f"specs/{fn.__name__}.tla"
-            )
-            cfg = (
-                base / spec.config
-                if spec.config is not None
-                else model.with_suffix(".cfg")
-            )
-            if not known:
-                model = model if model.is_absolute() else None
-                cfg = cfg if cfg.is_absolute() else None
-            binding = SpecBinding(
-                fn,
-                model,
-                cfg,
-                fn.__name__ if spec.operator is None else spec.operator,
-                timeout,
-                spec.options,
-            )
+            else:
+                model = base / (
+                    spec.path if spec.path is not None else f"specs/{fn.__name__}.tla"
+                )
+                cfg = (
+                    base / spec.config
+                    if spec.config is not None
+                    else model.with_suffix(".cfg")
+                )
+                if not known:
+                    model = model if model.is_absolute() else None
+                    cfg = cfg if cfg.is_absolute() else None
+                binding = SpecBinding(
+                    fn,
+                    model,
+                    cfg,
+                    fn.__name__ if spec.operator is None else spec.operator,
+                    timeout,
+                    spec.options,
+                )
             vars(fn).setdefault("__microscopium__", []).append(binding)
             return fn
 

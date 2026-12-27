@@ -84,3 +84,31 @@ class TestLake(unittest.TestCase):
         with patch.dict(os.environ, PATH=str(self.root)):
             result = CheckRunner().verify(self.binding())
         self.assertEqual(result.verdict, Verdict.UNAVAILABLE)
+
+    def test_audit_uses_the_proof_selected_by_compiler_options(self):
+        self.source.write_text(
+            "import Lean\nopen Lean\naxiom bad : True\n"
+            "theorem ok : True := by_elab\n"
+            "  if (← getOptions).getBool `autoImplicit true then\n"
+            "    return mkConst ``True.intro\n"
+            "  else\n"
+            "    return mkConst ``bad\n#print axioms ok"
+        )
+        for options, expected in [
+            ('moreLeanArgs = ["-DautoImplicit=false"]', Verdict.UNPROVEN),
+            ("moreServerOptions = {autoImplicit = false}", Verdict.PASSED),
+        ]:
+            with self.subTest(options=options):
+                (self.root / "lakefile.toml").write_text(
+                    f'name = "demo"\n{options}\n[[lean_lib]]\nname = "Demo"'
+                )
+                result = CheckRunner().verify(self.binding(theorem="ok"))
+                self.assertEqual(result.verdict, expected, result)
+
+    def test_compiled_module_includes_private_proof_dependencies(self):
+        self.source.write_text(
+            "module\nprivate axiom bad : True\npublic theorem ok : True := bad"
+        )
+        result = CheckRunner().verify(self.binding(theorem="ok"))
+        self.assertEqual(result.verdict, Verdict.UNPROVEN, result)
+        self.assertTrue(result.untrusted_axioms[0].endswith(".bad"))

@@ -37,6 +37,7 @@ class TestLean(unittest.TestCase):
     @unittest.skipUnless(shutil.which("lean"), "Lean not installed")
     def test_audits_every_local_declaration_on_each_run(self):
         for source, expected in [
+            ("theorem ok : True := trivial\nexample : True := sorry", ["sorryAx"]),
             ("axiom custom : True\ntheorem ok : True := trivial", ["custom"]),
             (
                 "def partialProof : True := sorry\ntheorem ok : True := partialProof",
@@ -55,6 +56,7 @@ class TestLean(unittest.TestCase):
             "",
             "import Init",
             "def n := 1",
+            "structure Point where\n  x : Nat",
             "theorem",
             "theorem bad : True := 1",
         ]:
@@ -109,3 +111,23 @@ class TestLean(unittest.TestCase):
         )
         self.assertEqual(run.returncode, 0, run)
         self.assertIn("unused", run.stdout)
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("lean"), "Windows Lean")
+    def test_windows_timeout_terminates_lean_children(self):
+        script = self.source.with_name("child.py")
+        script.write_text(
+            "from pathlib import Path\nimport time\n"
+            "Path('started').touch()\ntime.sleep(6)\nPath('survived').touch()"
+        )
+        self.source.write_text(
+            "#eval do\n"
+            f'  let child ← IO.Process.spawn {{cmd := "{Path(sys.executable).as_posix()}", '
+            'args := #["child.py"]}\n'
+            "  discard child.wait\n"
+            "theorem ok : True := trivial"
+        )
+        result = self.runner.verify(self.binding, timeout=5)
+        self.assertEqual(result.verdict, Verdict.TIMEOUT, result)
+        self.assertTrue(self.source.with_name("started").exists())
+        time.sleep(6.5)
+        self.assertFalse(self.source.with_name("survived").exists())
