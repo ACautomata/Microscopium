@@ -2,6 +2,119 @@
 
 `tlacheck`：通过 `@check` 装饰器把 Python 函数链接到手写 TLA+ 规格并运行 TLC 检查的库。领域术语见 [`GLOSSARY.md`](GLOSSARY.md)，设计决策见 [`docs/adr/`](docs/adr/)。
 
+## 局限：通过检查意味着什么？
+
+**TLC 检验的是手写模型。绑定只声明对应关系，无法证明 Python 函数符合规格。**
+即使函数改错了，只要模型没变，检查仍可能通过。装饰器原样返回函数，不记录调用轨迹，
+也不从代码生成规格或从函数签名推导配置常量。请另写 Python 测试来覆盖实现。
+
+## 安装
+
+在仓库根目录、Python 3.11+ 虚拟环境中任选一条命令。核心库没有第三方运行时依赖。
+
+```sh
+python -m pip install .
+python -m pip install '.[pytest]'  # 同时安装 pytest，自动注册插件
+```
+
+运行 TLC 需要能在 PATH 上找到 `java`。首次使用会下载固定版本的
+`tla2tools.jar` 并校验 SHA-256。离线时可设置 `TLACHECK_JAR` 指向可信的本地
+jar（跳过下载和校验）。工具链不可用时，结果会给出下载地址与放置路径。
+
+## 快速上手
+
+在新目录中放入 [Tiny.tla](tests/fixtures/Tiny.tla)、
+[pass.cfg](tests/fixtures/pass.cfg) 和 [violation.cfg](tests/fixtures/violation.cfg)，
+再创建 `test_toggle.py`：
+
+```python
+from tlacheck import check
+
+@check(spec="Tiny.tla", config="pass.cfg", operator="Next")
+def advance(x):
+    return 1 - x
+```
+
+模型让 `x` 从 0 开始在 0 和 1 之间切换。`pass.cfg` 检查 `x <= 1`，
+应得到 `PASSED`。换成 `violation.cfg` 检查 `x = 0`，应得到 `VIOLATED`
+和反例 `x = 0 → x = 1`。`operator` 仅用于显示和轻量的定义存在性检查，
+不会传给 TLC。实际检验哪些性质由 `.cfg` 决定。
+
+### CLI 和 pytest
+
+```sh
+tlacheck list test_toggle.py
+tlacheck run test_toggle.py
+tlacheck run --json --no-cache test_toggle.py
+python -m pytest --tla -v test_toggle.py
+```
+
+**扫描会导入模块并执行顶层代码。** 只指定可信且可安全导入的目标。
+`list` 和 `run` 都接受模块名、包名、文件或目录，省略目标会扫描当前目录。
+用可重复的 `--exclude` 排除相对路径或路径组件，例如
+`tlacheck list --exclude '.venv' --exclude 'scripts' .`。
+
+`run` 退出码为 0（全部通过或没有绑定）、1（存在违反、错误或超时）、
+2（用法或收集错误）、3（有工具链不可用且没有退出码 1 的失败）。
+`--json` 输出可用 `SuiteResult.from_json` 读取。
+
+pytest 仅在加了 `--tla` 时为已收集的测试模块中定义的绑定生成测试项，
+不会额外扫描源码目录。每条绑定对应一个测试项，非 `PASSED` 即失败，
+报告会展示反例或失败详情。仅导入其他模块的函数不会为它生成测试项。
+
+### Python API
+
+在示例目录中运行：
+
+```python
+from test_toggle import advance
+from tlacheck import CheckRunner, SpecRegistry, Verdict
+
+result = CheckRunner().verify(advance, timeout=30)
+assert result.verdict == Verdict.PASSED, result.reason or result.raw_output
+
+registry = SpecRegistry()
+registry.collect(advance)
+for binding, outcome in registry.run_all(force=True).entries:
+    print(binding.function, outcome.verdict, outcome.trace)
+```
+
+- 裸 `@check` 默认使用函数源文件旁的 `specs/<函数名>.tla`、规格同目录同名的
+  `.cfg` 和原样函数名作为 operator。显式相对路径均相对于函数所在目录。
+  用于方法时，将 `@check` 写在最靠近 `def` 的位置。
+- 叠加装饰器时，`verify(函数)` 只检查最内层绑定。可将 `registry.bindings`
+  中的单条绑定传给 `verify`。收集器也接受类、模块、包和目录，按规格路径、
+  配置路径与 operator 去重，保留首条。`run_all()` 依次检查全部绑定，失败后继续。
+- 每条绑定默认限时 300 秒。`verify` 或 `run_all` 的 `timeout` 是每次 TLC
+  运行的额外上限，取两个有效上限的较小值。`None` 表示该层不设限，
+  所以要完全取消时限需用 `@check(timeout=None)` 并省略调用时的上限。
+
+## 缓存与复查
+
+工具链和结果默认保存在 `~/.cache/tlacheck/`，可用 `TLACHECK_CACHE_DIR` 更改。
+结果缓存依据规格与配置内容、全部 `CheckOptions`、工具版本和覆盖 jar 的内容。
+TLC 返回的 `PASSED`、`VIOLATED` 和 `ERROR` 可被复用；超时、工具链不可用
+和前置检查失败不会写入缓存。
+
+**外部依赖可能使缓存过期。** 被引用的其他 TLA+ 模块、外部数据和超时上限
+不参与缓存键。依赖变化后可用 `--no-cache` 或 `force=True` 跳过读写；
+这不会清掉旧结果，后续运行可改用新的缓存目录。
+
+## 维护者测试
+
+在已激活的虚拟环境和仓库根目录中运行：
+
+```sh
+python -m pip install -e '.[pytest]'
+make check
+TLACHECK_INTEGRATION=1 make check
+```
+
+最后一条命令会使用真实 TLC，覆盖 API、安装后的 CLI 和 pytest 插件自动发现。
+缺少 Java 或无法取得 jar 时跳过真实 TLC 测试。
+
+## 仓库协作
+
 本仓库的协作工具链整合自模板仓库 [ACautomata/Ordo](https://github.com/ACautomata/Ordo)：基于 GitHub Issues、Matt Pocock 工程技能（`mattpocock-skills`）与 pstack 组织协作，内置 Git Flow + Conventional Commits 分支/提交规范、确定性 Python OOP 检查、两阶段 AI 代码审查，以及首次启动即自动补齐分支、rulesets、triage 标签、Actions secrets 与 Claude 插件的自举机制。
 
 ## 内容

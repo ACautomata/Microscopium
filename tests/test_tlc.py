@@ -102,7 +102,7 @@ class TestTlc(unittest.TestCase):
             @check(spec="fixtures/Tiny.tla", config=f"fixtures/{name}.cfg")
             def Next(): ...
 
-            result = CheckRunner().verify(Next)
+            result = CheckRunner().verify(Next, force=True)
             if result.verdict == Verdict.UNAVAILABLE:
                 self.skipTest(result.reason)
             self.assertEqual(result.verdict, verdict, result)
