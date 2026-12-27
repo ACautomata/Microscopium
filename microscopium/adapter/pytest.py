@@ -1,12 +1,12 @@
 import pytest
 
-from tlacheck import CheckRunner, SpecBinding, SpecRegistry, Verdict
+from microscopium import CheckRunner, SpecBinding, SpecRegistry, Verdict
 
 
-class TlaPlugin:
+class MicroscopiumPlugin:
     def pytest_addoption(self, parser):
         parser.addoption(
-            "--tla", action="store_true", help="Check TLA+ bindings in test modules"
+            "--microscopium", action="store_true", help="Check TLA+ and Lean bindings in test modules"
         )
 
     @pytest.hookimpl(wrapper=True)
@@ -15,13 +15,20 @@ class TlaPlugin:
         if (
             isinstance(collector, pytest.Module)
             and report.passed
-            and collector.config.getoption("--tla")
+            and collector.config.getoption("--microscopium")
         ):
             registry = SpecRegistry()
             for index, binding in enumerate(registry.collect_module(collector.obj), 1):
                 fn = binding.function
                 spec = binding.spec.name if binding.spec else "unknown"
-                name = f"test_tla[{fn.__module__}::{fn.__qualname__}::{spec}::{index}]"
+                if binding.lean:
+                    target = binding.lean.theorem or "whole file"
+                else:
+                    target = binding.config.name if binding.config else "unknown"
+                name = (
+                    f"test_{binding.language}[{fn.__module__}::{fn.__qualname__}"
+                    f"::{spec}::{target}::{index}]"
+                )
                 report.result.append(
                     pytest.Function.from_parent(
                         collector,
@@ -36,6 +43,8 @@ class TlaPlugin:
             result = runner.verify(binding)
             if result.verdict != Verdict.PASSED:
                 detail = result.reason or result.raw_output
+                if result.axioms:
+                    detail += f"\nAxioms: {', '.join(result.axioms)}"
                 if result.trace and result.trace.states:
                     detail = "\n".join(
                         f"{index}: {state}"
@@ -46,6 +55,6 @@ class TlaPlugin:
         return run
 
 
-plugin = TlaPlugin()
+plugin = MicroscopiumPlugin()
 pytest_addoption = plugin.pytest_addoption
 pytest_make_collect_report = plugin.pytest_make_collect_report

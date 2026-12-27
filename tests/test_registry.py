@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tlacheck.adapter.cli import CommandLine
-from tlacheck.spec import CheckOptions, SpecBinding, SpecRegistry, check
+from microscopium.adapter.cli import CommandLine
+from microscopium import TLA, CheckOptions, SpecBinding, SpecRegistry, check
 
 
 class TestRegistry(unittest.TestCase):
@@ -13,7 +13,7 @@ class TestRegistry(unittest.TestCase):
         def next_step(value):
             return value + 1
 
-        self.assertIs(check(next_step), next_step)
+        self.assertIs(check(TLA())(next_step), next_step)
         self.assertEqual(next_step(1), 2)
         specs = Path(__file__).parent / "specs"
         self.assertEqual(
@@ -30,17 +30,14 @@ class TestRegistry(unittest.TestCase):
             ],
         )
 
-    def test_stacked_declarations_keep_first_duplicate(self):
+    def test_rediscovery_keeps_distinct_declarations_once(self):
         options = CheckOptions(workers=4, extra_args=["-gzip"])
 
-        @check(spec="A.tla", config="/other.cfg", operator="A")
-        @check(spec="/B.tla")
+        @check(TLA("A.tla", config="/other.cfg", operator="A"))
+        @check(TLA("/B.tla"))
         @check(
-            spec="A.tla",
-            config="/other.cfg",
-            operator="A",
+            TLA("A.tla", config="/other.cfg", operator="A", options=options),
             timeout=None,
-            options=options,
         )
         def step():
             pass
@@ -61,6 +58,14 @@ class TestRegistry(unittest.TestCase):
                 SpecBinding(
                     step, Path("/B.tla"), Path("/B.cfg"), "step", 300, CheckOptions()
                 ),
+                SpecBinding(
+                    step,
+                    Path(__file__).parent / "A.tla",
+                    Path("/other.cfg"),
+                    "A",
+                    300,
+                    CheckOptions(),
+                ),
             ],
         )
 
@@ -69,7 +74,7 @@ class TestRegistry(unittest.TestCase):
             pass
 
         step.__code__ = step.__code__.replace(co_filename="<string>")
-        (binding,) = SpecRegistry().collect(check()(step))
+        (binding,) = SpecRegistry().collect(check(TLA())(step))
         self.assertIsNone(binding.spec)
         self.assertIsNone(binding.config)
 
@@ -87,7 +92,7 @@ class TestRegistry(unittest.TestCase):
             package.mkdir()
             (package / "__init__.py").write_text("from .steps import increment")
             (package / "steps.py").write_text(
-                "from tlacheck import check\n@check\ndef increment(): pass"
+                "from microscopium import TLA, check\n@check(TLA())\ndef increment(): pass"
             )
             (package / "unsafe.py").write_text("raise RuntimeError")
             for name in ("countermodel", "countermodel.steps"):
@@ -115,7 +120,7 @@ class TestRegistry(unittest.TestCase):
                 SpecRegistry().collect(file)
             self.assertEqual(sys.path, original)
             with (
-                patch.object(sys, "argv", ["tlacheck", "list", str(file)]),
+                patch.object(sys, "argv", ["microscopium", "list", str(file)]),
                 patch.object(sys, "stderr"),
                 self.assertRaises(SystemExit),
             ):
@@ -124,16 +129,16 @@ class TestRegistry(unittest.TestCase):
 
 
 class Counter:
-    @check
+    @check(TLA())
     def step(self):
         pass
 
     @staticmethod
-    @check
+    @check(TLA())
     def reset():
         pass
 
     @classmethod
-    @check
+    @check(TLA())
     def create(cls):
         return cls()

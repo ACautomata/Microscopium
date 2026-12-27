@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tlacheck import SuiteResult, Verdict
+from microscopium import SuiteResult, Verdict
 
 
 class CliTest(unittest.TestCase):
@@ -17,16 +17,16 @@ class CliTest(unittest.TestCase):
         self.pkg.mkdir()
         (self.pkg / "__init__.py").touch()
         (self.pkg / "model.py").write_text(
-            """from tlacheck import check
+            """from microscopium import TLA, check
 print("loading model")
-@check(spec="Model.tla", operator="Step")
+@check(TLA("Model.tla", operator="Step"))
 def advance(): pass
 """
         )
 
     def cli(self, *args):
         return subprocess.run(
-            [sys.executable, "-P", "-m", "tlacheck.adapter.cli", *args],
+            [sys.executable, "-P", "-m", "microscopium.adapter.cli", *args],
             cwd=self.root,
             env=dict(
                 os.environ,
@@ -68,7 +68,7 @@ def advance(): pass
         self.assertEqual(proc.returncode, 3, proc.stderr)
         self.assertIn("UNAVAILABLE", proc.stdout)
         (self.root / "broken.py").write_text(
-            "from tlacheck import check\n@check\ndef missing(): pass"
+            "from microscopium import TLA, check\n@check(TLA())\ndef missing(): pass"
         )
         mixed = self.cli("run")
         self.assertEqual(mixed.returncode, 1, mixed.stderr)
@@ -119,3 +119,63 @@ exit 12
         proc = self.cli("list", "sample.nested")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("sample.nested.model.advance", proc.stdout)
+
+    def test_language_filters_are_repeatable_and_empty_suites_are_explicit(self):
+        for command in ("list", "run"):
+            empty = self.cli(command, "--language", "lean")
+            self.assertEqual(empty.returncode, 0, empty.stderr)
+            self.assertIn("0 bindings", empty.stdout)
+            self.assertNotIn("Model.tla", empty.stdout)
+        model = self.pkg / "model.py"
+        model.write_text(
+            "from microscopium import Lean\n"
+            + model.read_text().replace(
+                "@check(TLA", '@check(Lean("A.lean"))\n@check(TLA'
+            )
+        )
+        listing = self.cli("list", "--language", "lean")
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        self.assertIn("lean", listing.stdout)
+        self.assertNotIn("Model.tla", listing.stdout)
+        both = self.cli("run", "--language", "lean", "--language", "tla", "--json")
+        self.assertEqual(both.returncode, 1, both.stderr)
+        self.assertEqual(
+            [info.language for info, _ in SuiteResult.from_json(both.stdout).entries],
+            ["tla", "lean"],
+        )
+        self.assertEqual(self.cli("list", "--language", "bad").returncode, 2)
+
+    def test_proof_failure_and_timeout_override_unavailable(self):
+        (self.pkg / "Model.tla").write_text("Step == TRUE")
+        (self.pkg / "Model.cfg").touch()
+        (self.pkg / "A.lean").touch()
+        lean = self.root / "lean"
+        lean.write_text("""#!/bin/sh
+echo invoked >> "$0.log"
+if [ "$1" = "--version" ]; then
+  echo 'Lean (version 4.37.1, test)'
+  exit 0
+fi
+echo '{"theorems":1,"axioms":["sorryAx"]}' > "$4"
+echo '{"severity":"error","kind":"Tactic.unsolvedGoals"}'
+exit 10
+""")
+        lean.chmod(0o755)
+        model = self.pkg / "model.py"
+        source = model.read_text()
+        for timeout, verdict in ((None, "UNPROVEN"), (0, "TIMEOUT")):
+            model.write_text(
+                "from microscopium import Lean\n"
+                + source.replace(
+                    "@check(TLA",
+                    f'@check(Lean("A.lean", theorem="A.goal"), timeout={timeout})\n@check(TLA',
+                )
+            )
+            listing = self.cli("list")
+            self.assertIn("A.goal", listing.stdout)
+            if timeout is None:
+                self.assertFalse((self.root / "lean.log").exists())
+            mixed = self.cli("run")
+            self.assertEqual(mixed.returncode, 1, mixed.stdout)
+            self.assertIn("UNAVAILABLE", mixed.stdout)
+            self.assertIn(verdict, mixed.stdout)
