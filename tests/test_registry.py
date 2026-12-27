@@ -1,8 +1,10 @@
-import tempfile
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from tlacheck.adapter.cli import CommandLine
 from tlacheck.spec import CheckOptions, SpecBinding, SpecRegistry, check
 
 
@@ -93,6 +95,32 @@ class TestRegistry(unittest.TestCase):
             for target in (root, package):
                 (binding,) = SpecRegistry().collect(target, exclude=["unsafe.py"])
                 self.assertEqual(binding.spec, package / "specs/increment.tla")
+            (binding,) = SpecRegistry().collect(
+                sys.modules["countermodel"], exclude=["unsafe.py"]
+            )
+            self.assertEqual(binding.operator, "increment")
+
+    def test_failed_import_restores_search_path(self):
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(sys, "path", sys.path.copy()),
+        ):
+            original = sys.path.copy()
+            file = Path(directory) / "broken_model.py"
+            file.write_text(
+                "import sys\nsys.path.insert(0, 'leaked')\nraise RuntimeError"
+            )
+            with self.assertRaises(RuntimeError):
+                SpecRegistry().collect(file)
+            self.assertEqual(sys.path, original)
+            with (
+                patch.object(sys, "argv", ["tlacheck", "list", str(file)]),
+                patch.object(sys, "stderr"),
+                self.assertRaises(SystemExit),
+            ):
+                CommandLine().execute()
+            self.assertEqual(sys.path, original)
 
 
 class Counter:

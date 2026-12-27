@@ -1,10 +1,13 @@
+import hashlib
 import os
 import re
 import signal
 import subprocess
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Protocol
 
 from tlacheck.adapter.toolchain import Toolchain, Unavailable
 from tlacheck.spec import CheckOptions, CheckResult, CounterexampleTrace, Verdict
@@ -41,12 +44,27 @@ class ProcessRunner:
             return subprocess.CompletedProcess(command, process.returncode, output)
 
 
+class JarResolver(Protocol):
+    def resolve(self) -> Path | Unavailable: ...
+
+
 class TlcChecker:
     def __init__(
-        self, *, toolchain: Toolchain | None = None, run: Callable | None = None
+        self, *, toolchain: JarResolver | None = None, run: Callable | None = None
     ):
         self.toolchain = toolchain or Toolchain()
         self.run = run or ProcessRunner()
+
+    def prepare_for_cache(self) -> tuple[str, Callable] | CheckResult:
+        jar = self.toolchain.resolve()
+        if isinstance(jar, Unavailable):
+            return CheckResult(Verdict.UNAVAILABLE, reason=jar.reason)
+        try:
+            with jar.open("rb") as stream:
+                identity = hashlib.file_digest(stream, "sha256").hexdigest()
+        except OSError as error:
+            return CheckResult(Verdict.UNAVAILABLE, reason=str(error))
+        return identity, partial(self._check, jar)
 
     def check(
         self, spec: Path, config: Path, options: CheckOptions, timeout: float | None
@@ -54,6 +72,16 @@ class TlcChecker:
         jar = self.toolchain.resolve()
         if isinstance(jar, Unavailable):
             return CheckResult(Verdict.UNAVAILABLE, reason=jar.reason)
+        return self._check(jar, spec, config, options, timeout)
+
+    def _check(
+        self,
+        jar: Path,
+        spec: Path,
+        config: Path,
+        options: CheckOptions,
+        timeout: float | None,
+    ) -> CheckResult:
         command = [
             "java",
             "-XX:+UseParallelGC",
@@ -82,8 +110,20 @@ class TlcChecker:
                 reason=f"TLC exceeded {timeout} seconds",
                 raw_output=error.output or "",
             )
+        except OSError as error:
+            return CheckResult(Verdict.UNAVAILABLE, reason=str(error))
         output = process.stdout
         code = process.returncode
+        if (
+            code
+            and not re.search(r"^TLC2? Version ", output, re.MULTILINE)
+            and code not in (11, 12, 13)
+        ):
+            return CheckResult(
+                Verdict.UNAVAILABLE,
+                reason=output.strip() or f"Java exited with status {code}",
+                raw_output=output,
+            )
         if code == 0 and "Model checking completed. No error has been found." in output:
             return CheckResult(Verdict.PASSED, raw_output=output)
         # TLC 1.8.0 tlc2.output.EC.ExitStatus: deadlock, safety, liveness.

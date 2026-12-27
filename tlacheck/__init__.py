@@ -1,4 +1,6 @@
 from tlacheck.adapter.cache import FileCache
+from tlacheck.adapter.discovery import ModuleDiscovery
+from tlacheck.adapter.preflight import TlaPreflight
 from tlacheck.adapter.tlc import TlcChecker
 from tlacheck.spec import (
     BindingInfo,
@@ -31,3 +33,6 @@ __all__ = [
 
 CheckRunner.default_checker = TlcChecker
 CheckRunner.default_cache = FileCache
+
+CheckRunner.default_preflight = TlaPreflight
+SpecRegistry.discovery = ModuleDiscovery()

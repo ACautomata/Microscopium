@@ -11,23 +11,32 @@ from tlacheck.spec.result import CheckResult
 
 
 class FileCache:
-    """Content-addressed TLC results. Match jar to the checker's explicit override."""
+    """Content-addressed TLC results. Checker identity takes precedence over fallback jar settings."""
 
     def __init__(self, root: Path | None = None, *, jar: Path | str | None = None):
         self.root = root
         self.jar = jar
 
-    def key(self, spec: Path, config: Path, options: CheckOptions) -> str:
-        identity = [
+    def key(
+        self,
+        spec: Path,
+        config: Path,
+        options: CheckOptions,
+        *,
+        identity: str | None = None,
+    ) -> str:
+        inputs = [
             self._digest(spec),
             self._digest(config),
             asdict(options),
             TLC_VERSION,
         ]
         override = self.jar or os.getenv("TLACHECK_JAR")
-        if override:
-            identity.append(self._digest(Path(override).expanduser()))
-        return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+        if identity is not None:
+            inputs.append(identity)
+        elif override:
+            inputs.append(self._digest(Path(override).expanduser()))
+        return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
 
     def _digest(self, path: Path) -> str:
         with path.open("rb") as stream:
