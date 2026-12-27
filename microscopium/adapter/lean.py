@@ -176,9 +176,16 @@ class LeanChecker:
                         module.with_suffix(".olean.server"),
                         module.with_suffix(".olean.private"),
                     ]
-                    config["importArts"][config["name"]] = [
-                        [str(p) for p in parts if p.exists()]
-                    ]
+                    # Before Lean 4.33, IR occupies slot 1 in a flat array.
+                    # Newer setups group the olean parts separately from IR.
+                    if int(version.split(".")[1]) < 33:
+                        parts.insert(1, module.with_suffix(".ir"))
+                        if parts[2].exists() and not parts[1].exists():
+                            raise ValueError("Missing IR for split Lean module")
+                        artifacts = [str(p) for p in parts if p.exists()]
+                    else:
+                        artifacts = [[str(p) for p in parts if p.exists()]]
+                    config["importArts"][config["name"]] = artifacts
                 # Both paths need the project setup. With unsolved goals the
                 # audit re-elaborates the source to validate the requested target.
                 setup.write_text(json.dumps(config))

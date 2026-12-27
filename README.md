@@ -153,7 +153,7 @@ def add_zero(n):
 
 请确保 PATH 中有 `lean` 和 `lake`，推荐通过 Elan 和项目的 `lean-toolchain` 固定版本。
 `Audit.lean` 需要 Lean 4.27.0 起提供的 `ModuleSetup.package?`。兼容性测试覆盖
-4.26.0 的不兼容诊断、4.27.0 和 4.37.1 的独立文件及 Lake 审计。
+4.26.0 的不兼容诊断，以及 4.27.0、4.32.0、4.33.0 和 4.37.1 的独立文件及 Lake 审计。
 其他版本可将对应工具链放在 PATH 首位，运行 `make test-lean-compat LEAN_VERSION=4.36.0`
 （替换为实际版本）。审计失败时请查看 `reason`、`lean_version` 和原始编译输出。
 

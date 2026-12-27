@@ -92,6 +92,12 @@ class TestLean(unittest.TestCase):
         )
         project = self.runner.verify(self.binding)
         self.assertEqual(project.verdict, Verdict.PASSED, project)
+        self.source.write_text(
+            "module\nprivate axiom bad : True\npublic theorem ok : True := bad"
+        )
+        private = self.runner.verify(self.binding)
+        self.assertEqual(private.verdict, Verdict.UNPROVEN, private)
+        self.assertTrue(any(ax.endswith(".bad") for ax in private.untrusted_axioms))
 
     @unittest.skipUnless(os.name == "posix", "shell fixture")
     def test_incompatible_audit_reports_probed_version(self):
