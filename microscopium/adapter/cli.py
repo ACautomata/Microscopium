@@ -13,6 +13,9 @@ class CommandLine:
         listing = commands.add_parser("list", help="List discovered spec bindings")
         run = commands.add_parser("run", help="Check discovered specs")
         run.add_argument("--json", action="store_true", help="Emit a JSON suite result")
+        run.add_argument(
+            "--evidence", type=Path, help="JSON test evidence keyed by test ID"
+        )
         run.add_argument("--no-cache", action="store_true", help="Force fresh checks")
         manifest = commands.add_parser(
             "manifest", help="Emit a Lean relation manifest as JSON"
@@ -105,12 +108,19 @@ class CommandLine:
             return 0
 
         if args.command == "run":
+            if args.evidence:
+                try:
+                    registry.runner.evidence = Evidence.parse(args.evidence.read_text())
+                except (OSError, ValueError) as error:
+                    self.parser.error(f"cannot load evidence: {error}")
             suite = registry.runner.verify_all(bindings, force=args.no_cache)
             if args.json:
                 print(suite.to_json())
             else:
                 for info, result in suite.entries:
                     print(result.verdict, self.describe(info))
+                    for key, test in info.tests.items():
+                        print(key, test["status"], test.get("reason", ""))
                     if result.reason:
                         print(result.reason)
                     if info.language == "lean":
@@ -130,6 +140,8 @@ class CommandLine:
                             )
                     elif result.verdict == Verdict.VIOLATED:
                         print(result.raw_output)
+            if args.evidence and not suite.tests_passed:
+                return 1
             verdicts = {result.verdict for _, result in suite.entries}
             if verdicts & {
                 Verdict.UNPROVEN,

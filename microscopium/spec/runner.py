@@ -4,7 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Protocol, overload
 
-from microscopium.spec.provenance import Evidence
+from microscopium.spec.provenance import Evidence, Provenance
 from microscopium.spec.binding import CheckOptions, SpecBinding
 from microscopium.spec.result import BindingInfo, CheckResult, SuiteResult, Verdict
 
@@ -102,18 +102,20 @@ class CheckRunner:
         timeout: float | None = None,
         force: bool = False,
     ) -> SuiteResult:
-        return SuiteResult(
-            [
-                (
-                    replace(
-                        BindingInfo.capture(binding),
-                        tests=self.evidence.select(binding),
-                    ),
-                    self.verify(binding, timeout=timeout, force=force),
-                )
-                for binding in bindings
-            ]
-        )
+        entries = []
+        for binding in bindings:
+            resolved, result = self._run(binding, timeout, force)
+            provenance = Provenance(resolved)
+            info = replace(
+                BindingInfo.capture(resolved),
+                tests=self.evidence.select(resolved),
+                implementation=Provenance.implementation(resolved),
+                proof=Provenance.proof(resolved),
+                git_sha=provenance.git_sha(),
+                mathlib_version=provenance.mathlib_version(),
+            )
+            entries.append((info, result))
+        return SuiteResult(entries)
 
     @overload
     def verify(
@@ -147,10 +149,18 @@ class CheckRunner:
                 timeout=timeout,
                 force=force,
             )
+        return self._run(fn_or_binding, timeout, force)[1]
+
+    def _run(
+        self, binding: SpecBinding, timeout: float | None, force: bool
+    ) -> tuple[SpecBinding, CheckResult]:
         try:
-            return self._check(fn_or_binding, timeout, force)
+            binding = self.resolve(binding)
+            return binding, self._check(binding, timeout, force)
         except Exception as error:
-            return CheckResult(Verdict.ERROR, reason=f"{type(error).__name__}: {error}")
+            return binding, CheckResult(
+                Verdict.ERROR, reason=f"{type(error).__name__}: {error}"
+            )
 
     def _check(
         self, binding: SpecBinding, timeout: float | None, force: bool
@@ -160,9 +170,7 @@ class CheckRunner:
                 binding.timeout if timeout is None else min(timeout, binding.timeout)
             )
         if binding.lean:
-            return (
-                type(self).default_proof_checker().check(self.resolve(binding), timeout)
-            )
+            return type(self).default_proof_checker().check(binding, timeout)
         spec, config = binding.spec, binding.config
         filename = getattr(
             getattr(binding.function, "__code__", None), "co_filename", ""

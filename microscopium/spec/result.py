@@ -97,9 +97,6 @@ class BindingInfo:
             lean.project if lean else None,
             lean.module if lean else None,
             binding.relation.to_dict() if binding.relation else None,
-            Provenance.implementation(binding),
-            Provenance.proof(binding),
-            git_sha=Provenance(binding).git_sha(),
         )
 
 
@@ -107,6 +104,14 @@ class BindingInfo:
 class SuiteResult:
     entries: list[tuple[BindingInfo, CheckResult]]
     microscopium_version: str | None = field(default_factory=Provenance.version)
+
+    @property
+    def tests_passed(self) -> bool:
+        return all(
+            record["status"] == "passed"
+            for info, _ in self.entries
+            for record in info.tests.values()
+        )
 
     def to_json(self) -> str:
         return json.dumps(
