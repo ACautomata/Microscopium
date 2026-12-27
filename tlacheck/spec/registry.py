@@ -42,6 +42,10 @@ class SpecRegistry:
             path = Path(target)
             if isinstance(target, str) and not path.exists():
                 target = import_module(target)
+                if hasattr(target, "__path__"):
+                    for directory in target.__path__:
+                        self._scan(Path(directory).resolve(), exclude)
+                    return self.bindings
             else:
                 self._scan(path.resolve(), exclude)
                 return self.bindings
