@@ -1,4 +1,5 @@
 from microscopium.spec.binding import (
+    Lean,
     TLA,
     CheckDecorator,
     CheckOptions,
@@ -20,6 +21,7 @@ __all__ = [
     "SuiteResult",
     "CheckDecorator",
     "CheckOptions",
+    "Lean",
     "TLA",
     "SpecBinding",
     "SpecRegistry",

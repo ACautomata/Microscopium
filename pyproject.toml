@@ -18,3 +18,6 @@ microscopium = "microscopium.adapter.pytest"
 
 [project.scripts]
 microscopium = "microscopium.adapter.cli:main"
+
+[tool.setuptools.package-data]
+"microscopium.adapter" = ["Audit.lean"]

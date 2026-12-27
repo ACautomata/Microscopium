@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 
 from microscopium.spec.binding import CheckOptions, SpecBinding
@@ -8,6 +8,7 @@ from microscopium.spec.binding import CheckOptions, SpecBinding
 class Verdict(StrEnum):
     PASSED = "PASSED"
     VIOLATED = "VIOLATED"
+    UNPROVEN = "UNPROVEN"
     ERROR = "ERROR"
     TIMEOUT = "TIMEOUT"
     UNAVAILABLE = "UNAVAILABLE"
@@ -26,6 +27,9 @@ class CheckResult:
     reason: str | None = None
     raw_output: str = ""
     trace: CounterexampleTrace | None = None
+    lean_version: str | None = None
+    axioms: list[str] = field(default_factory=list)
+    untrusted_axioms: list[str] = field(default_factory=list)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -57,6 +61,7 @@ class BindingInfo:
     operator: str
     timeout: float | None
     options: CheckOptions
+    language: str = "tla"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -71,6 +76,7 @@ class BindingInfo:
             binding.operator,
             binding.timeout,
             binding.options,
+            binding.language,
         )
 
 

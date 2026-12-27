@@ -12,6 +12,11 @@ class CheckOptions:
 
 
 @dataclass(frozen=True)
+class Lean:
+    path: str | Path
+
+
+@dataclass(frozen=True)
 class SpecBinding:
     function: Callable
     spec: Path | None
@@ -19,6 +24,11 @@ class SpecBinding:
     operator: str
     timeout: float | None
     options: CheckOptions
+    lean: Lean | None = None
+
+    @property
+    def language(self) -> str:
+        return "lean" if self.lean else "tla"
 
 
 @dataclass(frozen=True)
@@ -29,12 +39,31 @@ class TLA:
     options: CheckOptions = field(default_factory=CheckOptions)
 
 
+_DEFAULT_TIMEOUT = object()
+
+
 class CheckDecorator:
-    def __call__(self, spec: TLA, *, timeout: float | None = 300):
+    def __call__(self, spec: TLA | Lean, *, timeout=_DEFAULT_TIMEOUT):
+        if timeout is _DEFAULT_TIMEOUT:
+            timeout = None if isinstance(spec, Lean) else 300
+
         def bind(fn):
             filename = fn.__code__.co_filename
             known = filename and not filename.startswith("<")
             base = Path(filename).parent
+            if isinstance(spec, Lean):
+                path = base / spec.path
+                binding = SpecBinding(
+                    fn,
+                    path if known or path.is_absolute() else None,
+                    None,
+                    "",
+                    timeout,
+                    CheckOptions(),
+                    spec,
+                )
+                vars(fn).setdefault("__microscopium__", []).append(binding)
+                return fn
             model = base / (
                 spec.path if spec.path is not None else f"specs/{fn.__name__}.tla"
             )

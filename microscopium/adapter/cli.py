@@ -47,6 +47,13 @@ class CommandLine:
                     print(result.verdict, self.describe(info))
                     if result.reason:
                         print(result.reason)
+                    if info.language == "lean":
+                        if result.raw_output and result.raw_output != result.reason:
+                            print(result.raw_output.rstrip())
+                        if result.lean_version:
+                            print(result.lean_version)
+                        if result.axioms:
+                            print("Axioms:", ", ".join(result.axioms))
                     if result.trace:
                         for index, state in enumerate(result.trace.states, 1):
                             print(
@@ -58,7 +65,12 @@ class CommandLine:
                     elif result.verdict == Verdict.VIOLATED:
                         print(result.raw_output)
             verdicts = {result.verdict for _, result in suite.entries}
-            if verdicts & {Verdict.VIOLATED, Verdict.ERROR, Verdict.TIMEOUT}:
+            if verdicts & {
+                Verdict.UNPROVEN,
+                Verdict.VIOLATED,
+                Verdict.ERROR,
+                Verdict.TIMEOUT,
+            }:
                 return 1
             return 3 if Verdict.UNAVAILABLE in verdicts else 0
 
@@ -67,6 +79,8 @@ class CommandLine:
         return 0
 
     def describe(self, info: BindingInfo) -> str:
+        if info.language == "lean":
+            return f"{info.module}.{info.function} lean {info.spec}"
         return f"{info.module}.{info.function} {info.spec} ({info.config}) operator={info.operator}"
 
 
