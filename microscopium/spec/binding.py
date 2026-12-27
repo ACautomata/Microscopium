@@ -3,6 +3,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from microscopium.spec.relation import Relation
+
 
 @dataclass(frozen=True)
 class CheckOptions:
@@ -51,6 +53,7 @@ class SpecBinding:
     options: CheckOptions
     lean: Lean | None = None
     resolved_root: Path | None = None
+    relation: Relation | None = None
 
     @property
     def language(self) -> str:
@@ -69,7 +72,15 @@ _DEFAULT_TIMEOUT = object()
 
 
 class CheckDecorator:
-    def __call__(self, spec: TLA | Lean, *, timeout=_DEFAULT_TIMEOUT):
+    def __call__(
+        self,
+        spec: TLA | Lean,
+        *,
+        timeout=_DEFAULT_TIMEOUT,
+        relation: Relation | None = None,
+    ):
+        if relation is not None and not isinstance(relation, Relation):
+            raise ValueError("Expected a Relation for relation")
         if timeout is _DEFAULT_TIMEOUT:
             timeout = None if isinstance(spec, Lean) else 300
 
@@ -87,6 +98,7 @@ class CheckDecorator:
                     timeout,
                     CheckOptions(),
                     spec,
+                    relation=relation,
                 )
             else:
                 model = base / (
@@ -107,6 +119,7 @@ class CheckDecorator:
                     fn.__name__ if spec.operator is None else spec.operator,
                     timeout,
                     spec.options,
+                    relation=relation,
                 )
             vars(fn).setdefault("__microscopium__", []).append(binding)
             return fn

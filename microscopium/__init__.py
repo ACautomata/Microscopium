@@ -1,3 +1,4 @@
+from microscopium.spec.relation import Condition, Relation
 from microscopium.adapter.lean import LeanChecker
 from microscopium.adapter.cache import FileCache
 from microscopium.adapter.discovery import ModuleDiscovery
@@ -20,6 +21,8 @@ from microscopium.spec import (
 )
 
 __all__ = [
+    "Condition",
+    "Relation",
     "BindingInfo",
     "SuiteResult",
     "Checker",

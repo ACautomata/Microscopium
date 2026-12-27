@@ -18,6 +18,7 @@ class SpecRegistry:
     ):
         self.runner = CheckRunner(checker, cache=cache)
         self._bindings = {}
+        self._relations: dict[str, SpecBinding] = {}
 
     def run_all(
         self, *, timeout: float | None = None, force: bool = False
@@ -59,4 +60,14 @@ class SpecRegistry:
                     self._visit(member)
             return
         for binding in getattr(target, "__microscopium__", ()):
+            if binding.relation is not None:
+                key = binding.relation.id
+                previous = self._relations.setdefault(key, binding)
+                if previous is not binding:
+                    first, second = previous.function, binding.function
+                    raise ValueError(
+                        f"Duplicate relation id {key!r} on "
+                        f"{first.__module__}.{first.__qualname__} and "
+                        f"{second.__module__}.{second.__qualname__}"
+                    )
             self._bindings.setdefault(id(binding), binding)
