@@ -17,7 +17,7 @@ Lean 4 的证明检查无需 TLC 配置，也没有模型检验中的状态轨�
 from microscopium import Lean, TLA, check
 
 @check(TLA("Counter.tla", config="Counter.cfg"))
-@check(Lean("Counter.lean", theorem="increment_correct"))
+@check(Lean("Counter.lean", theorem="Counter.increment_correct"))
 def increment(x: int) -> int:
     return x + 1
 ```
