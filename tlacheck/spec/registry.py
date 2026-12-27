@@ -6,20 +6,24 @@ from types import FunctionType, ModuleType
 
 from tlacheck.spec.binding import SpecBinding
 from tlacheck.spec.result import BindingInfo, SuiteResult
-from tlacheck.spec.runner import Checker, CheckRunner
+from tlacheck.spec.runner import Checker, CheckRunner, ResultCache
 
 
 class SpecRegistry:
-    def __init__(self, checker: Checker | None = None):
-        self.runner = CheckRunner(checker)
+    def __init__(
+        self, checker: Checker | None = None, *, cache: ResultCache | None = None
+    ):
+        self.runner = CheckRunner(checker, cache=cache)
         self._bindings = {}
 
-    def run_all(self, *, timeout: float | None = None) -> SuiteResult:
+    def run_all(
+        self, *, timeout: float | None = None, force: bool = False
+    ) -> SuiteResult:
         return SuiteResult(
             [
                 (
                     BindingInfo.capture(binding),
-                    self.runner.verify(binding, timeout=timeout),
+                    self.runner.verify(binding, timeout=timeout, force=force),
                 )
                 for binding in self.bindings
             ]
