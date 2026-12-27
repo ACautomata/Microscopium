@@ -2,11 +2,12 @@ import ast
 import hashlib
 import inspect
 import json
-import textwrap
 import subprocess
-from pathlib import Path
+import textwrap
+import tomllib
 from dataclasses import dataclass
 from importlib import metadata
+from pathlib import Path
 
 from microscopium.spec.binding import SpecBinding
 
@@ -17,7 +18,19 @@ class Evidence:
 
     @classmethod
     def from_json(cls, text: str) -> dict[str, dict]:
-        return cls(json.loads(text)).records
+        return cls.parse(text).records
+
+    @classmethod
+    def parse(cls, text: str) -> "Evidence":
+        def unique(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError(f"Duplicate evidence key {key!r}")
+                result[key] = value
+            return result
+
+        return cls(json.loads(text, object_pairs_hook=unique))
 
     def __post_init__(self):
         if not isinstance(self.records, dict):
@@ -66,6 +79,14 @@ class Provenance:
 
     @staticmethod
     def version() -> str | None:
+        project = Path(__file__).resolve().parents[2] / "pyproject.toml"
+        if project.is_file():
+            try:
+                declared = tomllib.loads(project.read_text())["project"]
+                if declared["name"] == "microscopium":
+                    return declared["version"]
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
         try:
             return metadata.version("microscopium")
         except metadata.PackageNotFoundError:
@@ -102,3 +123,18 @@ class Provenance:
             except OSError:
                 pass
         return {"algorithm": "sha256", "raw": raw}
+
+    def mathlib_version(self) -> str | None:
+        root = self.binding.resolved_root
+        if not root:
+            return None
+        try:
+            manifest = json.loads((root / "lake-manifest.json").read_text())
+            if isinstance(manifest, dict):
+                for package in manifest.get("packages", []):
+                    if isinstance(package, dict) and package.get("name") == "mathlib":
+                        rev = package.get("rev")
+                        return rev if isinstance(rev, str) and rev else None
+        except (OSError, ValueError, TypeError):
+            pass
+        return None

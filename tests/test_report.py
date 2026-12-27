@@ -1,7 +1,13 @@
 import json
+import os
+import subprocess
+import sys
+import tempfile
+import tomllib
 import unittest
+from pathlib import Path
 
-from microscopium import CheckRunner, Lean, Relation, SuiteResult, check
+from microscopium import CheckRunner, Evidence, Lean, Relation, SuiteResult, check
 
 
 class TestReport(unittest.TestCase):
@@ -40,3 +46,63 @@ class TestReport(unittest.TestCase):
 
         info, _ = CheckRunner().verify(example).entries[0]
         self.assertRegex(info.git_sha, r"^[0-9a-f]{40}$")
+
+    def test_cli_records_lake_inputs_even_without_toolchain(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Demo.lean").write_text("abc")
+            (root / "lakefile.toml").write_text('name = "demo"')
+            (root / "lake-manifest.json").write_text(
+                '{"packages":[{"name":"mathlib","rev":"locked"}]}'
+            )
+            script = root / "sample.py"
+            script.write_text(
+                "from microscopium import check, Lean, Relation\n"
+                "@check(Lean(project='demo',module='Demo',theorem='Demo.ok'),"
+                "relation=Relation('id','test',tests=['t']))\n"
+                "def example(): pass\n"
+            )
+            evidence = root / "tests.json"
+            evidence.write_text('{"t":{"status":"failed","reason":"bad input"}}')
+            run = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "microscopium.adapter.cli",
+                    "run",
+                    "--json",
+                    "--evidence",
+                    str(evidence),
+                    "--project",
+                    f"demo={root}",
+                    str(script),
+                ],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "PATH": directory},
+            )
+            self.assertEqual(run.returncode, 1, run)
+            suite = SuiteResult.from_json(run.stdout)
+            info, result = suite.entries[0]
+            self.assertEqual(info.mathlib_version, "locked")
+            self.assertEqual(
+                info.proof["raw"],
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            )
+            self.assertIsNone(result.lean_version)
+            self.assertEqual(info.tests["t"]["reason"], "bad input")
+            self.assertNotIn(directory, json.dumps(info.to_dict()))
+
+    def test_checkout_version_and_legacy_reports(self):
+        project = Path(__file__).resolve().parents[1] / "pyproject.toml"
+        declared = tomllib.loads(project.read_text())["project"]["version"]
+        self.assertEqual(SuiteResult([]).microscopium_version, declared)
+        self.assertIsNone(SuiteResult.from_json('{"entries":[]}').microscopium_version)
+        with self.assertRaisesRegex(ValueError, "schema"):
+            SuiteResult.from_json('{"schema_version":2,"entries":[]}')
+
+    def test_rejects_ambiguous_evidence(self):
+        with self.assertRaisesRegex(ValueError, "t"):
+            Evidence.from_json('{"t":{"status":"failed"},"t":{"status":"passed"}}')
+        with self.assertRaisesRegex(ValueError, "test"):
+            CheckRunner(evidence={"test": {"status": "unknown"}})
