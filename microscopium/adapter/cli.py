@@ -133,7 +133,7 @@ class CommandLine:
                     if info.language == "lean":
                         if result.raw_output and result.raw_output != result.reason:
                             print(result.raw_output.rstrip())
-                        if result.lean_version:
+                        if result.lean_version and result.lean_version not in (result.reason or ""):
                             print(result.lean_version)
                         if result.axioms:
                             print("Axioms:", ", ".join(result.axioms))

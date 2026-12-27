@@ -197,7 +197,7 @@ class LeanChecker:
             if (audit.returncode or (root and compiled.returncode)) and not unsolved:
                 return CheckResult(
                     Verdict.ERROR,
-                    f"{version} audit failed: {audit.stdout}",
+                    f"{version} audit failed",
                     audit.stdout,
                     lean_version=version,
                 )
