@@ -74,17 +74,10 @@ class LeanChecker:
         if not source or not source.is_file():
             return CheckResult(Verdict.ERROR, "Lean file unavailable")
         source = source.resolve()
-        if binding.resolved_root or (
-            binding.lean and binding.lean.project_root is not None
-        ):
-            base = Path(binding.function.__code__.co_filename).parent
-            root = binding.resolved_root or (base / binding.lean.project_root).resolve()
-            if root not in source.parents or not self.is_project(root):
-                return CheckResult(Verdict.ERROR, f"Invalid Lake project_root: {root}")
-        else:
-            root = next(
-                (path for path in source.parents if self.is_project(path)), None
-            )
+        try:
+            root = binding.lake_root()
+        except ValueError as error:
+            return CheckResult(Verdict.ERROR, str(error))
         process = LeanProcess(root or source.parent, timeout)
         version = None
         try:
@@ -110,11 +103,6 @@ class LeanChecker:
             return CheckResult(
                 Verdict.ERROR, f"{version or 'Lean'} audit failed: {error}", lean_version=version
             )
-
-    def is_project(self, path: Path) -> bool:
-        return any(
-            (path / name).is_file() for name in ("lakefile.lean", "lakefile.toml")
-        )
 
     def audit(
         self,
@@ -204,7 +192,7 @@ class LeanChecker:
             if (audit.returncode or (root and compiled.returncode)) and not unsolved:
                 return CheckResult(
                     Verdict.ERROR,
-                    f"{version} audit failed",
+                    f"{version} audit failed:\n{audit.stdout}",
                     audit.stdout,
                     lean_version=version,
                 )

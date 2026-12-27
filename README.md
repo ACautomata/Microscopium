@@ -64,6 +64,8 @@ python -m pytest --microscopium -v test_toggle.py
 pytest 仅在加了 `--microscopium` 时为已收集的测试模块中定义的绑定生成测试项，
 不会额外扫描源码目录。每条绑定对应一个测试项，非 `PASSED` 即失败，
 报告会展示反例或失败详情。仅导入其他模块的函数不会为它生成测试项。
+Lean 模块绑定可用 `python -m pytest --microscopium --microscopium-project demo=/absolute/root`
+指定项目根目录。多个项目可重复使用该选项。
 
 要同时检查 Lean 证明，在同一目录创建 `Tiny.lean`：
 

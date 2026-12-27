@@ -26,8 +26,10 @@ class Manifest:
         projects=None,
         evidence=None,
     ):
-        required = set(required)
-        required_functions = set(required_functions)
+        required = cls._targets("required", list(required))
+        required_functions = cls._targets(
+            "required_functions", list(required_functions)
+        )
         runner = CheckRunner(projects=projects)
         records = Evidence({} if evidence is None else evidence).records
         by_id = {}
@@ -179,6 +181,14 @@ class Manifest:
         manifest._validate_coverage()
         return manifest
 
+    @staticmethod
+    def _targets(field, targets):
+        if not isinstance(targets, list) or not all(
+            isinstance(target, str) and target.strip() for target in targets
+        ):
+            raise ValueError(f"Invalid manifest coverage {field}")
+        return set(targets)
+
     def _validate_coverage(self):
         coverage = self.coverage
         gaps = coverage.get("gaps")
@@ -191,11 +201,7 @@ class Manifest:
         ):
             raise ValueError("Invalid manifest coverage")
         for field in ("required", "required_functions"):
-            targets = coverage[field]
-            if not isinstance(targets, list) or not all(
-                isinstance(target, str) and target.strip() for target in targets
-            ):
-                raise ValueError(f"Invalid manifest coverage {field}")
+            self._targets(field, coverage[field])
         fields = {
             "empty": set(),
             "missing_relation": {"id"},

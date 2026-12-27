@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -105,3 +106,33 @@ CheckRunner.default_checker = ModelChecker
         self.assertIn("VIOLATED", result.stdout)
         self.assertIn("1: {'x': '0'}", result.stdout)
         self.assertIn("2: {'x': '1'}", result.stdout)
+
+    @unittest.skipUnless(shutil.which("lean"), "Lean not installed")
+    def test_lean_error_includes_diagnostic(self):
+        (self.root / "lean-toolchain").write_text("leanprover/lean4:v4.37.1")
+        (self.root / "Proof.lean").write_text("theorem bad : True := 1")
+        (self.root / "test_model.py").write_text(
+            "from microscopium import Lean, check\n"
+            "@check(Lean('Proof.lean'))\n"
+            "def example(): pass\n"
+        )
+        result = self.pytest("--microscopium")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("4.37.1", result.stdout)
+        self.assertIn("expected type is a proposition", result.stdout)
+
+    @unittest.skipUnless(shutil.which("lake"), "Lake not installed")
+    def test_checks_module_with_configured_project(self):
+        (self.root / "lean-toolchain").write_text("leanprover/lean4:v4.37.1")
+        (self.root / "lakefile.toml").write_text(
+            'name = "demo"\n[[lean_lib]]\nname = "Demo"'
+        )
+        (self.root / "Demo.lean").write_text("theorem Demo.ok : True := trivial")
+        (self.root / "test_model.py").write_text(
+            "from microscopium import Lean, check\n"
+            "@check(Lean(project='demo', module='Demo', theorem='Demo.ok'))\n"
+            "def example(): pass\n"
+        )
+        result = self.pytest("--microscopium", "--microscopium-project", f"demo={self.root}")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("1 passed", result.stdout)

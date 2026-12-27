@@ -129,13 +129,18 @@ class SuiteResult:
     def from_json(cls, text: str) -> "SuiteResult":
         entries = []
         report = json.loads(text)
+        if not isinstance(report, dict) or not isinstance(report.get("entries"), list):
+            raise ValueError("Expected a report with an entries array")
         if report.get("schema_version", 1) != 1:
             raise ValueError("Unsupported report schema")
-        for item in report["entries"]:
-            binding = item["binding"]
-            binding["options"] = CheckOptions(**binding["options"])
-            binding["trusted_axioms"] = tuple(binding.get("trusted_axioms", ()))
-            entries.append(
-                (BindingInfo(**binding), CheckResult.from_dict(item["result"]))
-            )
+        try:
+            for item in report["entries"]:
+                binding = item["binding"]
+                binding["options"] = CheckOptions(**binding["options"])
+                binding["trusted_axioms"] = tuple(binding.get("trusted_axioms", ()))
+                entries.append(
+                    (BindingInfo(**binding), CheckResult.from_dict(item["result"]))
+                )
+        except (KeyError, TypeError, AttributeError) as error:
+            raise ValueError("Invalid report entry") from error
         return cls(entries, report.get("microscopium_version"))

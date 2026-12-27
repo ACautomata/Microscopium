@@ -74,15 +74,19 @@ class TestDiff(unittest.TestCase):
                 source = root / f"{name}.py"
                 source.write_text(
                     "from microscopium import Lean, Relation, check\n"
-                    "@check(Lean(project='demo', module='Demo', theorem='Demo.ok'), "
+                    "class Example:\n"
+                    "    @check(Lean(project='demo', module='Demo', theorem='Demo.ok'), "
                     "relation=Relation('r', 'ok'))\n"
-                    f"def run(x): return {body}\n"
+                    "    def run(self, x):\n"
+                    "        '''method\nflush left'''\n"
+                    f"        return {body}\n"
                 )
                 self.addCleanup(sys.modules.pop, name, None)
                 (root / "Demo.lean").write_text(f"-- version {index}")
                 version = Manifest.build(
-                    SpecRegistry().collect(source), projects={"demo": root}
+                    SpecRegistry().collect(source), projects={"demo": root}, strict=True
                 )
+                self.assertNotIn("unresolved_function", version.to_json())
                 version.relations[0]["function"] = "demo.run"
                 versions.append(version)
             original, formatted, modified = versions

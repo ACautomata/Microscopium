@@ -77,12 +77,10 @@ class CommandLine:
             return 0
         registry = SpecRegistry()
         for entry in getattr(args, "project", []):
-            name, _, root = entry.partition("=")
-            if not name or not Path(root).is_absolute():
-                self.parser.error("--project requires NAME=/absolute/root")
-            if name in registry.runner.projects:
-                self.parser.error(f"Duplicate Lean project: {name}")
-            registry.runner.projects[name] = Path(root)
+            try:
+                registry.runner.add_project(entry)
+            except ValueError as error:
+                self.parser.error(f"--project: {error}")
         try:
             with redirect_stdout(sys.stderr):
                 for target in args.targets:

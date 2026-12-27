@@ -179,3 +179,12 @@ class TestManifest(unittest.TestCase):
             self.assertEqual(gap["reason"], "missing_relation_id")
             self.assertEqual(gap["module"], "Demo")
             self.assertTrue(gap["function"].endswith("example"))
+
+    def test_rejects_invalid_coverage_targets(self):
+        for field in ("required", "required_functions"):
+            for target in ("", " ", None, []):
+                with (
+                    self.subTest(field=field, target=target),
+                    self.assertRaises(ValueError),
+                ):
+                    Manifest.build([], **{field: [target]})

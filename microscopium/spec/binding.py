@@ -55,6 +55,28 @@ class SpecBinding:
     resolved_root: Path | None = None
     relation: Relation | None = None
 
+    def lake_root(self) -> Path | None:
+        if not self.lean or not self.spec:
+            return None
+        source = self.spec.resolve()
+        if self.resolved_root or (
+            self.lean and self.lean.project_root is not None
+        ):
+            base = Path(self.function.__code__.co_filename).parent
+            root = self.resolved_root or (base / self.lean.project_root).resolve()
+            if root not in source.parents or not self.is_project(root):
+                raise ValueError(f"Invalid Lake project_root: {root}")
+        else:
+            root = next(
+                (path for path in source.parents if self.is_project(path)), None
+            )
+        return root
+
+    def is_project(self, path: Path) -> bool:
+        return any(
+            (path / name).is_file() for name in ("lakefile.lean", "lakefile.toml")
+        )
+
     def register_relation(self, relations):
         if self.relation is None:
             return

@@ -54,13 +54,21 @@ class CheckRunner:
         evidence: dict[str, dict] | None = None,
         projects: Mapping[str, str | Path] | None = None,
     ):
-        self.evidence = Evidence({} if evidence is None else evidence)
+        self.evidence = Evidence({} if evidence is None else evidence, supplied=evidence is not None)
         self.projects = dict(projects or {})
         self.preflight = preflight or type(self).default_preflight()
         self.cache = (
             type(self).default_cache() if checker is None and cache is None else cache
         )
         self.checker = checker if checker is not None else type(self).default_checker()
+
+    def add_project(self, entry: str):
+        name, _, root = entry.partition("=")
+        if not name or not Path(root).is_absolute():
+            raise ValueError("Expected Lean project NAME=/absolute/root")
+        if name in self.projects:
+            raise ValueError(f"Duplicate Lean project: {name}")
+        self.projects[name] = Path(root)
 
     def resolve(self, binding: SpecBinding) -> SpecBinding:
         lean = binding.lean

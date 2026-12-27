@@ -33,6 +33,15 @@ class TestReport(unittest.TestCase):
         self.assertEqual(info.tests["a"], evidence["a"])
         self.assertEqual(info.tests["b"]["status"], "skipped")
         self.assertEqual(info.tests["c"]["status"], "missing")
+        for records, reason in (
+            (None, "No test evidence supplied"),
+            ({}, "Test ID not found in supplied evidence"),
+            (evidence, "Test ID not found in supplied evidence"),
+        ):
+            restored = SuiteResult.from_json(
+                CheckRunner(evidence=records).verify(example).to_json()
+            )
+            self.assertEqual(restored.entries[0][0].tests["c"]["reason"], reason)
         self.assertEqual(info.implementation["algorithm"], "sha256")
         self.assertEqual(len(info.implementation["ast"]), 64)
         self.assertEqual(len(info.implementation["raw"]), 64)
@@ -61,6 +70,10 @@ class TestReport(unittest.TestCase):
                 "@check(Lean(project='demo',module='Demo',theorem='Demo.ok'),"
                 "relation=Relation('id','test',tests=['t']))\n"
                 "def example(): pass\n"
+                "@check(Lean('Demo.lean', project_root='.'))\n"
+                "def path_example(): pass\n"
+                "@check(Lean('Demo.lean'))\n"
+                "def inferred_example(): pass\n"
             )
             evidence = root / "tests.json"
             evidence.write_text('{"t":{"status":"failed","reason":"bad input"}}')
@@ -83,6 +96,10 @@ class TestReport(unittest.TestCase):
             )
             self.assertEqual(run.returncode, 1, run)
             suite = SuiteResult.from_json(run.stdout)
+            self.assertEqual(
+                [entry.mathlib_version for entry, _ in suite.entries],
+                ["locked", "locked", "locked"],
+            )
             info, result = suite.entries[0]
             self.assertEqual(info.mathlib_version, "locked")
             self.assertEqual(
@@ -100,6 +117,11 @@ class TestReport(unittest.TestCase):
         self.assertIsNone(SuiteResult.from_json('{"entries":[]}').microscopium_version)
         with self.assertRaisesRegex(ValueError, "schema"):
             SuiteResult.from_json('{"schema_version":2,"entries":[]}')
+
+    def test_rejects_malformed_reports(self):
+        for text in ("[]", "{}", '{"entries":{}}', '{"entries":[null]}'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                SuiteResult.from_json(text)
 
     def test_rejects_ambiguous_evidence(self):
         with self.assertRaisesRegex(ValueError, "t"):

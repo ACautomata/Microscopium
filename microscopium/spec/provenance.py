@@ -4,7 +4,6 @@ import inspect
 import json
 import subprocess
 import sys
-import textwrap
 import tomllib
 from dataclasses import dataclass
 from importlib import metadata
@@ -16,6 +15,7 @@ from microscopium.spec.binding import SpecBinding, check
 @dataclass(frozen=True)
 class Evidence:
     records: dict[str, dict]
+    supplied: bool = True
 
     @classmethod
     def from_json(cls, text: str) -> dict[str, dict]:
@@ -48,7 +48,12 @@ class Evidence:
                 raise ValueError(f"Invalid test evidence for {key!r}")
 
     def select(self, binding: SpecBinding) -> dict:
-        missing = {"status": "missing", "reason": "No test evidence supplied"}
+        reason = (
+            "Test ID not found in supplied evidence"
+            if self.supplied
+            else "No test evidence supplied"
+        )
+        missing = {"status": "missing", "reason": reason}
         return (
             {
                 key: dict(self.records.get(key, missing))
@@ -98,7 +103,12 @@ class Provenance:
         digest = {"algorithm": "sha256", "raw": None, "ast": None}
         try:
             source = inspect.getsource(binding.function)
-            node = ast.parse(textwrap.dedent(source)).body[0]
+            if source[0].isspace():
+                # Preserve indentation inside multiline literals and original line numbers.
+                node = ast.parse("if True:\n" + source).body[0].body[0]
+                ast.increment_lineno(node, -1)
+            else:
+                node = ast.parse(source).body[0]
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 namespace = inspect.unwrap(binding.function).__globals__
                 lines = source.splitlines(keepends=True)
@@ -137,16 +147,16 @@ class Provenance:
         return {"algorithm": "sha256", "raw": raw}
 
     def mathlib_version(self) -> str | None:
-        root = self.binding.resolved_root
-        if not root:
-            return None
         try:
+            root = self.binding.lake_root()
+            if not root:
+                return None
             manifest = json.loads((root / "lake-manifest.json").read_text())
             if isinstance(manifest, dict):
                 for package in manifest.get("packages", []):
                     if isinstance(package, dict) and package.get("name") == "mathlib":
                         rev = package.get("rev")
                         return rev if isinstance(rev, str) and rev else None
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, RuntimeError):
             pass
         return None

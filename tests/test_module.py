@@ -23,6 +23,12 @@ class TestModule(unittest.TestCase):
         self.source = self.root / "Demo" / "Proof.lean"
         self.source.write_text("theorem Demo.ok : True := trivial")
 
+    def create_symlink(self, target):
+        try:
+            self.source.symlink_to(target)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"Cannot create symlinks: {error}")
+
     def test_module_without_toolchain(self):
         with patch.dict(os.environ, PATH=str(self.root)):
 
@@ -61,10 +67,11 @@ class TestModule(unittest.TestCase):
             self.assertEqual(result.verdict, Verdict.ERROR)
             self.assertIn("demo", result.reason)
         self.source.unlink()
-        self.source.symlink_to(Path(__file__).resolve())
-        result = runner.verify(binding)
-        self.assertEqual(result.verdict, Verdict.ERROR)
-        self.assertIn("outside", result.reason)
+        with self.subTest(symlink=Path(__file__).resolve()):
+            self.create_symlink(Path(__file__).resolve())
+            result = runner.verify(binding)
+            self.assertEqual(result.verdict, Verdict.ERROR)
+            self.assertIn("outside", result.reason)
 
     @unittest.skipUnless(shutil.which("lake"), "Lake not installed")
     def test_relocated_cli_and_module_ownership(self):
@@ -104,11 +111,12 @@ class TestModule(unittest.TestCase):
         runner = CheckRunner(projects={"demo": self.root})
         other = self.source.with_name("Other.lean")
         self.source.rename(other)
-        self.source.symlink_to(other)
-        result = runner.verify(binding)
-        self.assertEqual(result.verdict, Verdict.ERROR, result)
-        self.assertIn("Demo.Other", result.reason)
-        self.source.unlink()
+        with self.subTest(symlink=other):
+            self.create_symlink(other)
+            result = runner.verify(binding)
+            self.assertEqual(result.verdict, Verdict.ERROR, result)
+            self.assertIn("Demo.Other", result.reason)
+            self.source.unlink()
         self.source.write_text("import Demo.Other\ntheorem localOk : True := Demo.ok")
         result = runner.verify(binding)
         self.assertEqual(result.verdict, Verdict.ERROR, result)
