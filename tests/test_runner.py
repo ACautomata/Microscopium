@@ -1,7 +1,14 @@
 import unittest
 from pathlib import Path
 
-from tlacheck import CheckResult, CheckRunner, SpecRegistry, Verdict, check
+from tlacheck import (
+    CheckOptions,
+    CheckResult,
+    CheckRunner,
+    SpecRegistry,
+    Verdict,
+    check,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -9,8 +16,10 @@ FIXTURES = Path(__file__).parent / "fixtures"
 class RecordingChecker:
     def __init__(self):
         self.calls = []
+        self.parameters = []
 
     def check(self, spec, config, options, timeout):
+        self.parameters.append((options, timeout))
         self.calls.append(config.name)
         if config.name == "violation.cfg":
             raise RuntimeError("checker broke")
@@ -18,6 +27,44 @@ class RecordingChecker:
 
 
 class TestRunner(unittest.TestCase):
+    def test_call_timeout_caps_the_binding_without_changing_options(self):
+        options = CheckOptions(
+            workers=4, check_deadlock=False, depth=5, extra_args=["-gzip"]
+        )
+        for limit, cap, expected in [
+            (30, 10, 10),
+            (30, 40, 30),
+            (30, None, 30),
+            (None, 10, 10),
+            (None, None, None),
+            (30, 0, 0),
+        ]:
+
+            @check(
+                spec="fixtures/Tiny.tla",
+                config="fixtures/pass.cfg",
+                timeout=limit,
+                options=options,
+            )
+            def Next(): ...
+
+            checker = RecordingChecker()
+            CheckRunner(checker).verify(Next, timeout=cap)
+            self.assertEqual(checker.parameters, [(options, expected)])
+
+    def test_suite_caps_each_binding_independently(self):
+        @check(spec="fixtures/Tiny.tla", config="fixtures/pass.cfg", timeout=3)
+        @check(spec="fixtures/Tiny.tla", config="fixtures/violation.cfg", timeout=None)
+        def Next(): ...
+
+        checker = RecordingChecker()
+        registry = SpecRegistry(checker)
+        registry.collect(Next)
+        registry.run_all(timeout=10)
+        self.assertEqual(
+            checker.parameters, [(CheckOptions(), 10), (CheckOptions(), 3)]
+        )
+
     def test_verify_accepts_function_or_binding(self):
         @check(spec="fixtures/Tiny.tla", config="fixtures/pass.cfg")
         def Next(): ...

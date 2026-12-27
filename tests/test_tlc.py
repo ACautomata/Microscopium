@@ -13,6 +13,28 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 class TestTlc(unittest.TestCase):
+    def test_tlc_command_uses_options_and_preserves_extra_arguments(self):
+        commands = []
+
+        def run(command, timeout):
+            commands.append(command)
+            return CompletedProcess(command, 0, (FIXTURES / "pass.out").read_text())
+
+        tools = Toolchain(jar=__file__, probe=lambda: True)
+        checker = TlcChecker(toolchain=tools, run=run)
+        custom = CheckOptions(4, False, 9, ["-seed", "42", "-gzip"])
+        for options in (CheckOptions(), custom):
+            checker.check(FIXTURES / "Tiny.tla", FIXTURES / "pass.cfg", options, None)
+
+        default, configured = commands
+        self.assertEqual(default[default.index("-workers") + 1], "1")
+        self.assertNotIn("-deadlock", default)
+        self.assertNotIn("-depth", default)
+        self.assertEqual(configured[configured.index("-workers") + 1], "4")
+        self.assertIn("-deadlock", configured)
+        self.assertEqual(configured[configured.index("-depth") + 1], "9")
+        self.assertEqual(configured[-3:], ["-seed", "42", "-gzip"])
+
     def test_captured_tlc_runs(self):
         for name, code, verdict in [
             ("pass", 0, Verdict.PASSED),
