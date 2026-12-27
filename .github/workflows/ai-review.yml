@@ -1,7 +1,7 @@
 name: AI review
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, ready_for_review, synchronize]
   issue_comment:
     types: [created]
@@ -12,7 +12,7 @@ jobs:
   review:
     if: >-
       github.event.sender.type == 'User' &&
-      ((github.event_name == 'pull_request_target' &&
+      ((github.event_name == 'pull_request' &&
         !github.event.pull_request.draft &&
         github.event.pull_request.head.repo.full_name == github.repository) ||
        (github.event.issue.pull_request &&
@@ -20,7 +20,7 @@ jobs:
          startsWith(github.event.comment.body, '/review dismiss '))))
     concurrency:
       group: ai-review-${{ github.event.pull_request.number || github.event.issue.number }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     permissions:
