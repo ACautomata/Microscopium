@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,10 +14,31 @@ class CheckOptions:
 
 @dataclass(frozen=True)
 class Lean:
-    path: str | Path
+    path: str | Path | None = None
     theorem: str | None = None
     trusted_axioms: tuple[str, ...] = ()
     project_root: str | Path | None = None
+    project: str | None = None
+    module: str | None = None
+
+    def __post_init__(self):
+        if self.project is None and self.module is None and self.path is not None:
+            return
+        if self.path is not None or self.project_root is not None:
+            raise ValueError("Module bindings cannot specify path or project_root")
+        if not isinstance(self.project, str) or not re.fullmatch(
+            r"[\w][\w-]*", self.project
+        ):
+            raise ValueError(f"Invalid Lean project: {self.project!r}")
+        for field, value in (("module", self.module), ("theorem", self.theorem)):
+            if (
+                not isinstance(value, str)
+                or not all(
+                    part.replace("'", "_").isidentifier() for part in value.split(".")
+                )
+                or value.endswith(".lean")
+            ):
+                raise ValueError(f"Invalid Lean {field}: {value!r}")
 
 
 @dataclass(frozen=True)
@@ -28,6 +50,7 @@ class SpecBinding:
     timeout: float | None
     options: CheckOptions
     lean: Lean | None = None
+    resolved_root: Path | None = None
 
     @property
     def language(self) -> str:
@@ -55,10 +78,10 @@ class CheckDecorator:
             known = filename and not filename.startswith("<")
             base = Path(filename).parent
             if isinstance(spec, Lean):
-                path = base / spec.path
+                path = base / spec.path if spec.path is not None else None
                 binding = SpecBinding(
                     fn,
-                    path if known or path.is_absolute() else None,
+                    path if known or (path and path.is_absolute()) else None,
                     None,
                     "",
                     timeout,

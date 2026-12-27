@@ -65,6 +65,8 @@ class BindingInfo:
     theorem: str | None = None
     trusted_axioms: tuple[str, ...] = ()
     project_root: str | None = None
+    project: str | None = None
+    lean_module: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -75,7 +77,7 @@ class BindingInfo:
         return cls(
             binding.function.__module__,
             binding.function.__qualname__,
-            str(binding.spec) if binding.spec else None,
+            str(binding.spec) if binding.spec and not (lean and lean.module) else None,
             str(binding.config) if binding.config else None,
             binding.operator,
             binding.timeout,
@@ -84,6 +86,8 @@ class BindingInfo:
             lean.theorem if lean else None,
             tuple(lean.trusted_axioms) if lean else (),
             str(lean.project_root) if lean and lean.project_root is not None else None,
+            lean.project if lean else None,
+            lean.module if lean else None,
         )
 
 

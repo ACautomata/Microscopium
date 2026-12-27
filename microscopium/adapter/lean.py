@@ -74,9 +74,11 @@ class LeanChecker:
         if not source or not source.is_file():
             return CheckResult(Verdict.ERROR, "Lean file unavailable")
         source = source.resolve()
-        if binding.lean and binding.lean.project_root is not None:
+        if binding.resolved_root or (
+            binding.lean and binding.lean.project_root is not None
+        ):
             base = Path(binding.function.__code__.co_filename).parent
-            root = (base / binding.lean.project_root).resolve()
+            root = binding.resolved_root or (base / binding.lean.project_root).resolve()
             if root not in source.parents or not self.is_project(root):
                 return CheckResult(Verdict.ERROR, f"Invalid Lake project_root: {root}")
         else:
@@ -139,6 +141,14 @@ class LeanChecker:
                     return CheckResult(
                         Verdict.ERROR,
                         f"Unknown Lake module: {source}",
+                        build.stderr,
+                        lean_version=version,
+                    )
+                expected = policy.target.module
+                if expected and config["name"] != expected:
+                    return CheckResult(
+                        Verdict.ERROR,
+                        f"Expected Lake module {expected}, found {config['name']}",
                         build.stderr,
                         lean_version=version,
                     )

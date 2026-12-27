@@ -1,5 +1,6 @@
 import argparse
 import sys
+from pathlib import Path
 from contextlib import redirect_stdout
 
 from microscopium import BindingInfo, SpecRegistry, Verdict
@@ -13,6 +14,13 @@ class CommandLine:
         run = commands.add_parser("run", help="Check discovered specs")
         run.add_argument("--json", action="store_true", help="Emit a JSON suite result")
         run.add_argument("--no-cache", action="store_true", help="Force fresh checks")
+        run.add_argument(
+            "--project",
+            action="append",
+            default=[],
+            metavar="NAME=ROOT",
+            help="Map a logical Lean project to its absolute Lake root (repeatable)",
+        )
         for command in (listing, run):
             command.add_argument(
                 "--language",
@@ -37,6 +45,13 @@ class CommandLine:
     def execute(self) -> int:
         args = self.parser.parse_args()
         registry = SpecRegistry()
+        for entry in getattr(args, "project", []):
+            name, _, root = entry.partition("=")
+            if not name or not Path(root).is_absolute():
+                self.parser.error("--project requires NAME=/absolute/root")
+            if name in registry.runner.projects:
+                self.parser.error(f"Duplicate Lean project: {name}")
+            registry.runner.projects[name] = Path(root)
         try:
             with redirect_stdout(sys.stderr):
                 for target in args.targets:
@@ -96,7 +111,8 @@ class CommandLine:
     def describe(self, info: BindingInfo) -> str:
         if info.language == "lean":
             target = f" theorem={info.theorem}" if info.theorem is not None else ""
-            return f"{info.module}.{info.function} lean {info.spec}{target}"
+            source = f"{info.project}:{info.lean_module}" if info.project else info.spec
+            return f"{info.module}.{info.function} lean {source}{target}"
         return f"{info.module}.{info.function} tla {info.spec} ({info.config}) operator={info.operator}"
 
 
