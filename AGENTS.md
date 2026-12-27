@@ -1,3 +1,5 @@
+# Repository Guidelines
+
 ## Agent skills
 
 ### Issue tracker
@@ -14,6 +16,10 @@ Single-context layout (`GLOSSARY.md` at root, ADRs in `docs/adr/`). See `docs/ag
 
 ## Development workflow
 
-Git Flow + Conventional Commits: rules live in `gitflow.toml`, process in `docs/agents/git-flow.md`.
+Git Flow + Conventional Commits (`gitflow.toml`); process in `docs/agents/git-flow.md`.
 
-Run the same checks locally: `git config core.hooksPath .githooks` (once per clone), then `python3 scripts/lint_git.py check`.
+Short-lived branches (`feature/*`, `release/*`, `hotfix/*`) are deleted **only** by GitHub Actions when their linked issues close. Never merge PRs with `--delete-branch`, and never delete them via `git push --delete` or the API. Merge feature/release/hotfix PRs with squash; merge `main` → `develop` sync PRs with a merge commit.
+
+Every task runs through the root `Makefile` (`make help`); run `make check` before pushing.
+
+Judgment-only rules from `~/.claude/rules/` are enforced as auto mode soft deny in `auto-mode.toml` (`make auto-mode` syncs them; see `docs/agents/auto-mode.md`).
