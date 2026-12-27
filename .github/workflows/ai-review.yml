@@ -17,11 +17,12 @@ on:
 
 permissions: {}
 
-# One run per PR at a time: a newer commit cancels the older run so concurrent
-# runs cannot interleave the pr-agent:clean label updates out of order.
+# One run per PR at a time. Never cancel the in-flight run: it must finish its
+# gate and label bookkeeping, and only the newest pending run supersedes older
+# queued ones. Concurrent runs cannot interleave the pr-agent:clean update.
 concurrency:
   group: ai-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   pr-agent:
