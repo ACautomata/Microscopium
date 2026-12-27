@@ -11,6 +11,10 @@ from microscopium.spec.proof import ProofPolicy
 from microscopium.spec.result import CheckResult, Verdict
 
 
+class ToolUnavailable(Exception):
+    pass
+
+
 class LeanProcess:
     def __init__(self, cwd: Path, timeout: float | None):
         self.cwd = cwd
@@ -19,16 +23,20 @@ class LeanProcess:
     def run(
         self, *command: str | Path, separate: bool = False
     ) -> subprocess.CompletedProcess:
-        with subprocess.Popen(
-            command,
-            cwd=self.cwd,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE if separate else subprocess.STDOUT,
-            start_new_session=os.name == "posix",
-        ) as process:
+        try:
+            process = subprocess.Popen(
+                command,
+                cwd=self.cwd,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE if separate else subprocess.STDOUT,
+                start_new_session=os.name == "posix",
+            )
+        except OSError as error:
+            raise ToolUnavailable(f"{command[0]}: {error}") from error
+        with process:
             remaining = (
                 None if self.deadline is None else self.deadline - time.monotonic()
             )
@@ -94,15 +102,9 @@ class LeanChecker:
             return self.audit(source, version, process, root, policy)
         except subprocess.TimeoutExpired as error:
             return CheckResult(Verdict.TIMEOUT, str(error), lean_version=version)
-        except OSError as error:
-            return CheckResult(
-                Verdict.UNAVAILABLE
-                if not version or error.filename == "lake"
-                else Verdict.ERROR,
-                str(error),
-                lean_version=version,
-            )
-        except (ValueError, KeyError, TypeError) as error:
+        except ToolUnavailable as error:
+            return CheckResult(Verdict.UNAVAILABLE, str(error), lean_version=version)
+        except (OSError, ValueError, KeyError, TypeError) as error:
             return CheckResult(
                 Verdict.ERROR, f"Lean audit failed: {error}", lean_version=version
             )

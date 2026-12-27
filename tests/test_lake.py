@@ -1,6 +1,7 @@
 import os
 from unittest.mock import patch
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -77,6 +78,7 @@ class TestLake(unittest.TestCase):
         result = CheckRunner().verify(self.binding())
         self.assertEqual(result.verdict, Verdict.ERROR, result)
 
+    @unittest.skipUnless(os.name == "posix", "Uses a shell stub")
     def test_missing_lake_is_unavailable(self):
         lean = self.root / "lean"
         lean.write_text("#!/bin/sh\necho 'Lean (version 4.37.1)'\n")
@@ -84,6 +86,20 @@ class TestLake(unittest.TestCase):
         with patch.dict(os.environ, PATH=str(self.root)):
             result = CheckRunner().verify(self.binding())
         self.assertEqual(result.verdict, Verdict.UNAVAILABLE)
+
+    def test_missing_lake_without_filename_is_unavailable(self):
+        launch = subprocess.Popen
+
+        def without_lake(command, **kwargs):
+            if command[0] == "lake":
+                # Windows CreateProcess reports no filename for a missing tool.
+                raise FileNotFoundError(2, "File not found")
+            return launch(command, **kwargs)
+
+        with patch("subprocess.Popen", side_effect=without_lake):
+            result = CheckRunner().verify(self.binding())
+        self.assertEqual(result.verdict, Verdict.UNAVAILABLE)
+        self.assertIn("lake", result.reason)
 
     def test_audit_uses_the_proof_selected_by_compiler_options(self):
         self.source.write_text(
