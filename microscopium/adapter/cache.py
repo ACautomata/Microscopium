@@ -5,9 +5,9 @@ from dataclasses import asdict
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from tlacheck.adapter.toolchain import TLC_VERSION
-from tlacheck.spec.binding import CheckOptions
-from tlacheck.spec.result import CheckResult
+from microscopium.adapter.toolchain import TLC_VERSION
+from microscopium.spec.binding import CheckOptions
+from microscopium.spec.result import CheckResult
 
 
 class FileCache:

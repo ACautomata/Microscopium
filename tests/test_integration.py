@@ -9,11 +9,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tlacheck import SuiteResult, Verdict
-from tlacheck.adapter.toolchain import Toolchain, Unavailable
+from microscopium import SuiteResult, Verdict
+from microscopium.adapter.toolchain import Toolchain, Unavailable
 
 
-@unittest.skipUnless(os.getenv("TLACHECK_INTEGRATION") == "1", "opt-in real TLC")
+@unittest.skipUnless(os.getenv("MICROSCOPIUM_INTEGRATION") == "1", "opt-in real TLC")
 class InstalledCommandsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -31,9 +31,9 @@ class InstalledCommandsTest(unittest.TestCase):
             shutil.copy(fixtures / name, self.root)
         for scenario in ("pass", "violation"):
             (self.root / f"test_{scenario}.py").write_text(
-                f"""from tlacheck import check
+                f"""from microscopium import TLA, check
 
-@check(spec="Tiny.tla", config="{scenario}.cfg", operator="Next")
+@check(TLA("Tiny.tla", config="{scenario}.cfg", operator="Next"))
 def advance(x):
     return 1 - x
 """
@@ -48,7 +48,7 @@ def advance(x):
         )
 
     def test_console_script_lists_and_checks_real_models(self):
-        cli = Path(sysconfig.get_path("scripts")) / "tlacheck"
+        cli = Path(sysconfig.get_path("scripts")) / "microscopium"
         listing = self.command(cli, "list", "test_pass.py")
         self.assertEqual(listing.returncode, 0, listing.stderr)
         self.assertIn("test_pass.advance", listing.stdout)
@@ -64,7 +64,7 @@ def advance(x):
         self.assertEqual(result.trace.states, [{"x": "0"}, {"x": "1"}])
 
     def test_pytest_autoloads_plugin_and_reports_both_models(self):
-        run = self.command(sys.executable, "-m", "pytest", "--tla", "-v")
+        run = self.command(sys.executable, "-m", "pytest", "--microscopium", "-v")
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
         for module in ("test_pass", "test_violation"):
             self.assertIn(f"test_tla[{module}::advance::Tiny.tla", run.stdout)

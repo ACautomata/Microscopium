@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tlacheck import SuiteResult, Verdict
+from microscopium import SuiteResult, Verdict
 
 
 class CliTest(unittest.TestCase):
@@ -17,16 +17,16 @@ class CliTest(unittest.TestCase):
         self.pkg.mkdir()
         (self.pkg / "__init__.py").touch()
         (self.pkg / "model.py").write_text(
-            """from tlacheck import check
+            """from microscopium import TLA, check
 print("loading model")
-@check(spec="Model.tla", operator="Step")
+@check(TLA("Model.tla", operator="Step"))
 def advance(): pass
 """
         )
 
     def cli(self, *args):
         return subprocess.run(
-            [sys.executable, "-P", "-m", "tlacheck.adapter.cli", *args],
+            [sys.executable, "-P", "-m", "microscopium.adapter.cli", *args],
             cwd=self.root,
             env=dict(
                 os.environ,
@@ -68,7 +68,7 @@ def advance(): pass
         self.assertEqual(proc.returncode, 3, proc.stderr)
         self.assertIn("UNAVAILABLE", proc.stdout)
         (self.root / "broken.py").write_text(
-            "from tlacheck import check\n@check\ndef missing(): pass"
+            "from microscopium import TLA, check\n@check(TLA())\ndef missing(): pass"
         )
         mixed = self.cli("run")
         self.assertEqual(mixed.returncode, 1, mixed.stderr)

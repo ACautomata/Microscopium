@@ -1,6 +1,6 @@
 # Microscopium
 
-`tlacheck`：通过 `@check` 装饰器把 Python 函数链接到手写 TLA+ 规格并运行 TLC 检查的库。领域术语见 [`GLOSSARY.md`](GLOSSARY.md)，设计决策见 [`docs/adr/`](docs/adr/)。
+`microscopium`：通过 `@check` 装饰器把 Python 函数链接到手写 TLA+ 规格并运行 TLC 检查的库。领域术语见 [`GLOSSARY.md`](GLOSSARY.md)，设计决策见 [`docs/adr/`](docs/adr/)。
 
 ## 局限：通过检查意味着什么？
 
@@ -28,9 +28,9 @@ jar（跳过下载和校验）。工具链不可用时，结果会给出下载�
 再创建 `test_toggle.py`：
 
 ```python
-from tlacheck import check
+from microscopium import TLA, check
 
-@check(spec="Tiny.tla", config="pass.cfg", operator="Next")
+@check(TLA("Tiny.tla", config="pass.cfg", operator="Next"))
 def advance(x):
     return 1 - x
 ```
@@ -43,22 +43,22 @@ def advance(x):
 ### CLI 和 pytest
 
 ```sh
-tlacheck list test_toggle.py
-tlacheck run test_toggle.py
-tlacheck run --json --no-cache test_toggle.py
-python -m pytest --tla -v test_toggle.py
+microscopium list test_toggle.py
+microscopium run test_toggle.py
+microscopium run --json --no-cache test_toggle.py
+python -m pytest --microscopium -v test_toggle.py
 ```
 
 **扫描会导入模块并执行顶层代码。** 只指定可信且可安全导入的目标。
 `list` 和 `run` 都接受模块名、包名、文件或目录，省略目标会扫描当前目录。
 用可重复的 `--exclude` 排除相对路径或路径组件，例如
-`tlacheck list --exclude '.venv' --exclude 'scripts' .`。
+`microscopium list --exclude '.venv' --exclude 'scripts' .`。
 
 `run` 退出码为 0（全部通过或没有绑定）、1（存在违反、错误或超时）、
 2（用法或收集错误）、3（有工具链不可用且没有退出码 1 的失败）。
 `--json` 输出可用 `SuiteResult.from_json` 读取。
 
-pytest 仅在加了 `--tla` 时为已收集的测试模块中定义的绑定生成测试项，
+pytest 仅在加了 `--microscopium` 时为已收集的测试模块中定义的绑定生成测试项，
 不会额外扫描源码目录。每条绑定对应一个测试项，非 `PASSED` 即失败，
 报告会展示反例或失败详情。仅导入其他模块的函数不会为它生成测试项。
 
@@ -68,7 +68,7 @@ pytest 仅在加了 `--tla` 时为已收集的测试模块中定义的绑定生�
 
 ```python
 from test_toggle import advance
-from tlacheck import CheckRunner, SpecRegistry, Verdict
+from microscopium import CheckRunner, SpecRegistry, Verdict
 
 result = CheckRunner().verify(advance, timeout=30)
 assert result.verdict == Verdict.PASSED, result.reason or result.raw_output
@@ -79,7 +79,7 @@ for binding, outcome in registry.run_all(force=True).entries:
     print(binding.function, outcome.verdict, outcome.trace)
 ```
 
-- 裸 `@check` 默认使用函数源文件旁的 `specs/<函数名>.tla`、规格同目录同名的
+- `@check(TLA())` 默认使用函数源文件旁的 `specs/<函数名>.tla`、规格同目录同名的
   `.cfg` 和原样函数名作为 operator。显式相对路径均相对于函数所在目录。
   用于方法时，将 `@check` 写在最靠近 `def` 的位置。
 - 叠加装饰器时，`verify(函数)` 只检查最内层绑定。可将 `registry.bindings`
@@ -87,7 +87,7 @@ for binding, outcome in registry.run_all(force=True).entries:
   配置路径与 operator 去重，保留首条。`run_all()` 依次检查全部绑定，失败后继续。
 - 每条绑定默认限时 300 秒。`verify` 或 `run_all` 的 `timeout` 是每次 TLC
   运行的额外上限，取两个有效上限的较小值。`None` 表示该层不设限，
-  所以要完全取消时限需用 `@check(timeout=None)` 并省略调用时的上限。
+  所以要完全取消时限需用 `@check(TLA(), timeout=None)` 并省略调用时的上限。
 
 ## 缓存与复查
 
@@ -107,7 +107,7 @@ TLC 返回的 `PASSED`、`VIOLATED` 和 `ERROR` 可被复用；超时、工具�
 ```sh
 python -m pip install -e '.[pytest]'
 make check
-TLACHECK_INTEGRATION=1 make check
+MICROSCOPIUM_INTEGRATION=1 make check
 ```
 
 最后一条命令会使用真实 TLC，覆盖 API、安装后的 CLI 和 pytest 插件自动发现。

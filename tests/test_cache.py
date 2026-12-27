@@ -5,17 +5,18 @@ from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from tlacheck import (
+from microscopium import (
     CheckOptions,
     CheckResult,
     CheckRunner,
     SpecRegistry,
     Verdict,
+    TLA,
     check,
 )
-from tlacheck.adapter.cache import FileCache
-from tlacheck.adapter.tlc import TlcChecker
-from tlacheck.adapter.toolchain import Toolchain
+from microscopium.adapter.cache import FileCache
+from microscopium.adapter.tlc import TlcChecker
+from microscopium.adapter.toolchain import Toolchain
 
 
 class Resolver:
@@ -40,7 +41,7 @@ class TestCache(unittest.TestCase):
         self.checker = Mock()
         self.checker.check.return_value = CheckResult(Verdict.PASSED)
 
-        @check(spec=self.spec)
+        @check(TLA(self.spec))
         def Next(): ...
 
         self.fn = Next
@@ -70,7 +71,7 @@ class TestCache(unittest.TestCase):
             dict(extra_args=["-gzip"]),
         ]:
 
-            @check(spec=self.spec, options=CheckOptions(**option))
+            @check(TLA(self.spec, options=CheckOptions(**option)))
             def Next(): ...
 
             runner.verify(Next)
@@ -142,7 +143,7 @@ class TestCache(unittest.TestCase):
     def test_operator_validation_precedes_lookup_and_never_poisons_results(self):
         runner = self.runner()
 
-        @check(spec=self.spec)
+        @check(TLA(self.spec))
         def Missing(): ...
 
         self.assertEqual(runner.verify(Missing).verdict, Verdict.ERROR)

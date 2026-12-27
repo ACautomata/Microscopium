@@ -5,16 +5,17 @@ import unittest
 from pathlib import Path
 from subprocess import CompletedProcess
 
-from tlacheck import (
+from microscopium import (
     CheckOptions,
     CheckResult,
     CheckRunner,
     CounterexampleTrace,
     Verdict,
+    TLA,
     check,
 )
-from tlacheck.adapter.tlc import ProcessRunner, TlcChecker
-from tlacheck.adapter.toolchain import Toolchain
+from microscopium.adapter.tlc import ProcessRunner, TlcChecker
+from microscopium.adapter.toolchain import Toolchain
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -92,14 +93,14 @@ class TestTlc(unittest.TestCase):
         self.assertIn("ready", result.raw_output)
         self.assertLess(time.monotonic() - start, 4)
 
-    @unittest.skipUnless(os.getenv("TLACHECK_INTEGRATION") == "1", "opt-in real TLC")
+    @unittest.skipUnless(os.getenv("MICROSCOPIUM_INTEGRATION") == "1", "opt-in real TLC")
     def test_default_runner_against_real_tlc(self):
         for name, verdict in [
             ("pass", Verdict.PASSED),
             ("violation", Verdict.VIOLATED),
         ]:
 
-            @check(spec="fixtures/Tiny.tla", config=f"fixtures/{name}.cfg")
+            @check(TLA("fixtures/Tiny.tla", config=f"fixtures/{name}.cfg"))
             def Next(): ...
 
             result = CheckRunner().verify(Next, force=True)

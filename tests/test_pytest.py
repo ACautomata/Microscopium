@@ -17,10 +17,10 @@ class PytestPluginTest(unittest.TestCase):
             "raise RuntimeError('unexpected import')"
         )
         (self.root / "test_model.py").write_text(
-            """from tlacheck import check
+            """from microscopium import TLA, check
 
-@check(spec="Model.tla", config="large.cfg")
-@check(spec="Model.tla")
+@check(TLA("Model.tla", config="large.cfg"))
+@check(TLA("Model.tla"))
 def advance():
     raise AssertionError("must never execute the bound function")
 """
@@ -33,7 +33,7 @@ def advance():
                 "-m",
                 "pytest",
                 "-p",
-                "tlacheck.adapter.pytest",
+                "microscopium.adapter.pytest",
                 "-q",
                 *args,
             ],
@@ -52,7 +52,7 @@ def advance():
     def test_only_generates_unique_items_when_enabled(self):
         disabled = self.pytest("--collect-only")
         self.assertEqual(disabled.returncode, 5, disabled.stdout)
-        enabled = self.pytest("--tla", "--collect-only")
+        enabled = self.pytest("--microscopium", "--collect-only")
         self.assertEqual(enabled.returncode, 0, enabled.stdout)
         items = [line for line in enabled.stdout.splitlines() if "::test_tla[" in line]
         self.assertEqual(len(set(items)), 2, enabled.stdout)
@@ -60,7 +60,7 @@ def advance():
             self.assertIn("test_tla[test_model::advance::Model.tla", item)
 
     def test_reports_preflight_error_for_each_missing_spec(self):
-        result = self.pytest("--tla")
+        result = self.pytest("--microscopium")
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("2 failed", result.stdout)
         self.assertIn("ERROR: Missing file", result.stdout)
@@ -71,7 +71,7 @@ def advance():
         for name in ("Model.cfg", "large.cfg"):
             (self.root / name).write_text(name)
         (self.root / "conftest.py").write_text(
-            """from tlacheck import CheckRunner, CheckResult, CounterexampleTrace, Verdict
+            """from microscopium import CheckRunner, CheckResult, CounterexampleTrace, Verdict
 
 class ModelChecker:
     def check(self, spec, config, options, timeout):
@@ -82,7 +82,7 @@ class ModelChecker:
 CheckRunner.default_checker = ModelChecker
 """
         )
-        result = self.pytest("--tla")
+        result = self.pytest("--microscopium")
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("1 failed, 1 passed", result.stdout)
         self.assertIn("VIOLATED", result.stdout)

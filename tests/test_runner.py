@@ -1,12 +1,13 @@
 import unittest
 from pathlib import Path
 
-from tlacheck import (
+from microscopium import (
     CheckOptions,
     CheckResult,
     CheckRunner,
     SpecRegistry,
     Verdict,
+    TLA,
     check,
 )
 
@@ -41,10 +42,8 @@ class TestRunner(unittest.TestCase):
         ]:
 
             @check(
-                spec="fixtures/Tiny.tla",
-                config="fixtures/pass.cfg",
+                TLA("fixtures/Tiny.tla", config="fixtures/pass.cfg", options=options),
                 timeout=limit,
-                options=options,
             )
             def Next(): ...
 
@@ -53,8 +52,8 @@ class TestRunner(unittest.TestCase):
             self.assertEqual(checker.parameters, [(options, expected)])
 
     def test_suite_caps_each_binding_independently(self):
-        @check(spec="fixtures/Tiny.tla", config="fixtures/pass.cfg", timeout=3)
-        @check(spec="fixtures/Tiny.tla", config="fixtures/violation.cfg", timeout=None)
+        @check(TLA("fixtures/Tiny.tla", config="fixtures/pass.cfg"), timeout=3)
+        @check(TLA("fixtures/Tiny.tla", config="fixtures/violation.cfg"), timeout=None)
         def Next(): ...
 
         checker = RecordingChecker()
@@ -66,7 +65,7 @@ class TestRunner(unittest.TestCase):
         )
 
     def test_verify_accepts_function_or_binding(self):
-        @check(spec="fixtures/Tiny.tla", config="fixtures/pass.cfg")
+        @check(TLA("fixtures/Tiny.tla", config="fixtures/pass.cfg"))
         def Next(): ...
 
         checker = RecordingChecker()
@@ -85,18 +84,20 @@ class TestRunner(unittest.TestCase):
             ("Tiny.tla", "pass.cfg", "Nex", "Nex"),
         ]:
 
-            @check(spec=FIXTURES / spec, config=FIXTURES / config, operator=operator)
+            @check(TLA(FIXTURES / spec, config=FIXTURES / config, operator=operator))
             def step(): ...
 
             result = runner.verify(step)
             self.assertEqual(result.verdict, Verdict.ERROR)
             self.assertIn(detail, result.reason)
-        self.assertEqual(runner.verify(check(eval("lambda: 1"))).verdict, Verdict.ERROR)
+        self.assertEqual(
+            runner.verify(check(TLA())(eval("lambda: 1"))).verdict, Verdict.ERROR
+        )
         self.assertEqual(checker.calls, [])
 
     def test_suite_continues_after_checker_failure_and_round_trips(self):
-        @check(spec="fixtures/Tiny.tla", config="fixtures/pass.cfg")
-        @check(spec="fixtures/Tiny.tla", config="fixtures/violation.cfg")
+        @check(TLA("fixtures/Tiny.tla", config="fixtures/pass.cfg"))
+        @check(TLA("fixtures/Tiny.tla", config="fixtures/violation.cfg"))
         def Next(): ...
 
         checker = RecordingChecker()
@@ -113,7 +114,7 @@ class TestRunner(unittest.TestCase):
         self.assertEqual(CheckResult.from_json(first[1].to_json()), first[1])
 
     def test_unknown_source_is_an_error_even_with_explicit_paths(self):
-        @check(spec=FIXTURES / "Tiny.tla", config=FIXTURES / "pass.cfg")
+        @check(TLA(FIXTURES / "Tiny.tla", config=FIXTURES / "pass.cfg"))
         def Next(): ...
 
         Next.__code__ = Next.__code__.replace(co_filename="<string>")

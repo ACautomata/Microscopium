@@ -21,23 +21,28 @@ class SpecBinding:
     options: CheckOptions
 
 
+@dataclass(frozen=True)
+class TLA:
+    path: str | Path | None = None
+    config: str | Path | None = None
+    operator: str | None = None
+    options: CheckOptions = field(default_factory=CheckOptions)
+
+
 class CheckDecorator:
-    def __call__(
-        self,
-        function=None,
-        *,
-        spec: str | Path | None = None,
-        config: str | Path | None = None,
-        operator: str | None = None,
-        timeout: float | None = 300,
-        options: CheckOptions | None = None,
-    ):
+    def __call__(self, spec: TLA, *, timeout: float | None = 300):
         def bind(fn):
             filename = fn.__code__.co_filename
             known = filename and not filename.startswith("<")
             base = Path(filename).parent
-            model = base / (spec if spec is not None else f"specs/{fn.__name__}.tla")
-            cfg = base / config if config is not None else model.with_suffix(".cfg")
+            model = base / (
+                spec.path if spec.path is not None else f"specs/{fn.__name__}.tla"
+            )
+            cfg = (
+                base / spec.config
+                if spec.config is not None
+                else model.with_suffix(".cfg")
+            )
             if not known:
                 model = model if model.is_absolute() else None
                 cfg = cfg if cfg.is_absolute() else None
@@ -45,14 +50,14 @@ class CheckDecorator:
                 fn,
                 model,
                 cfg,
-                fn.__name__ if operator is None else operator,
+                fn.__name__ if spec.operator is None else spec.operator,
                 timeout,
-                options or CheckOptions(),
+                spec.options,
             )
-            vars(fn).setdefault("__tlacheck__", []).append(binding)
+            vars(fn).setdefault("__microscopium__", []).append(binding)
             return fn
 
-        return bind if function is None else bind(function)
+        return bind
 
 
 check = CheckDecorator()

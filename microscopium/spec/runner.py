@@ -2,8 +2,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
-from tlacheck.spec.binding import CheckOptions, SpecBinding
-from tlacheck.spec.result import CheckResult, Verdict
+from microscopium.spec.binding import CheckOptions, SpecBinding
+from microscopium.spec.result import CheckResult, Verdict
 
 
 class Checker(Protocol):
@@ -60,7 +60,7 @@ class CheckRunner:
         """For stacked declarations, verify the first binding (innermost decorator)."""
         binding = fn_or_binding
         if not isinstance(binding, SpecBinding):
-            bindings = getattr(binding, "__tlacheck__", ())
+            bindings = getattr(binding, "__microscopium__", ())
             if not bindings:
                 return CheckResult(Verdict.ERROR, reason="No spec binding")
             binding = bindings[0]

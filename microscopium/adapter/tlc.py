@@ -9,8 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol
 
-from tlacheck.adapter.toolchain import Toolchain, Unavailable
-from tlacheck.spec import CheckOptions, CheckResult, CounterexampleTrace, Verdict
+from microscopium.adapter.toolchain import Toolchain, Unavailable
+from microscopium.spec import CheckOptions, CheckResult, CounterexampleTrace, Verdict
 
 
 class ProcessRunner:

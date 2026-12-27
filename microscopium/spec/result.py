@@ -2,7 +2,7 @@ import json
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 
-from tlacheck.spec.binding import CheckOptions, SpecBinding
+from microscopium.spec.binding import CheckOptions, SpecBinding
 
 
 class Verdict(StrEnum):

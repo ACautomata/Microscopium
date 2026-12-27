@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from tlacheck.adapter.toolchain import Toolchain
+from microscopium.adapter.toolchain import Toolchain
 
 
 class TestToolchain(unittest.TestCase):
@@ -40,7 +40,7 @@ class TestToolchain(unittest.TestCase):
 
         self.download.side_effect = download
         with patch(
-            "tlacheck.adapter.toolchain.TLC_SHA256",
+            "microscopium.adapter.toolchain.TLC_SHA256",
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
         ):
             self.assertEqual(self.tools.resolve(), target)
@@ -105,7 +105,7 @@ class TestToolchain(unittest.TestCase):
             b"abc"
         )
         with patch(
-            "tlacheck.adapter.toolchain.TLC_SHA256",
+            "microscopium.adapter.toolchain.TLC_SHA256",
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
         ):
             self.assertTrue(self.tools.resolve().is_absolute())

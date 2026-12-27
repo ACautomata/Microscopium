@@ -1,9 +1,9 @@
 from types import FunctionType, ModuleType
 from typing import Protocol
 
-from tlacheck.spec.binding import SpecBinding
-from tlacheck.spec.result import BindingInfo, SuiteResult
-from tlacheck.spec.runner import Checker, CheckRunner, ResultCache
+from microscopium.spec.binding import SpecBinding
+from microscopium.spec.result import BindingInfo, SuiteResult
+from microscopium.spec.runner import Checker, CheckRunner, ResultCache
 
 
 class Discovery(Protocol):
@@ -66,6 +66,6 @@ class SpecRegistry:
                 if isinstance(member, FunctionType):
                     self._visit(member)
             return
-        for binding in getattr(target, "__tlacheck__", ()):
+        for binding in getattr(target, "__microscopium__", ()):
             key = binding.spec, binding.config, binding.operator
             self._bindings.setdefault(key, binding)

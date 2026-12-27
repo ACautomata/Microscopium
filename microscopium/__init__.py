@@ -1,8 +1,9 @@
-from tlacheck.adapter.cache import FileCache
-from tlacheck.adapter.discovery import ModuleDiscovery
-from tlacheck.adapter.preflight import TlaPreflight
-from tlacheck.adapter.tlc import TlcChecker
-from tlacheck.spec import (
+from microscopium.adapter.cache import FileCache
+from microscopium.adapter.discovery import ModuleDiscovery
+from microscopium.adapter.preflight import TlaPreflight
+from microscopium.adapter.tlc import TlcChecker
+from microscopium.spec import (
+    TLA,
     BindingInfo,
     Checker,
     CheckOptions,
@@ -24,6 +25,7 @@ __all__ = [
     "CheckResult",
     "CounterexampleTrace",
     "CheckRunner",
+    "TLA",
     "SpecBinding",
     "SpecRegistry",
     "Verdict",

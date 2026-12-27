@@ -1,12 +1,12 @@
 import pytest
 
-from tlacheck import CheckRunner, SpecBinding, SpecRegistry, Verdict
+from microscopium import CheckRunner, SpecBinding, SpecRegistry, Verdict
 
 
 class TlaPlugin:
     def pytest_addoption(self, parser):
         parser.addoption(
-            "--tla", action="store_true", help="Check TLA+ bindings in test modules"
+            "--microscopium", action="store_true", help="Check TLA+ bindings in test modules"
         )
 
     @pytest.hookimpl(wrapper=True)
@@ -15,7 +15,7 @@ class TlaPlugin:
         if (
             isinstance(collector, pytest.Module)
             and report.passed
-            and collector.config.getoption("--tla")
+            and collector.config.getoption("--microscopium")
         ):
             registry = SpecRegistry()
             for index, binding in enumerate(registry.collect_module(collector.obj), 1):

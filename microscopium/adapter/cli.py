@@ -2,12 +2,12 @@ import argparse
 import sys
 from contextlib import redirect_stdout
 
-from tlacheck import BindingInfo, SpecRegistry, Verdict
+from microscopium import BindingInfo, SpecRegistry, Verdict
 
 
 class CommandLine:
     def __init__(self):
-        self.parser = argparse.ArgumentParser(prog="tlacheck")
+        self.parser = argparse.ArgumentParser(prog="microscopium")
         commands = self.parser.add_subparsers(dest="command", required=True)
         listing = commands.add_parser("list", help="List discovered spec bindings")
         run = commands.add_parser("run", help="Check discovered specs")
