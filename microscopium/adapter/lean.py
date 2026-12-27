@@ -142,6 +142,7 @@ class LeanChecker:
                         build.stderr,
                         lean_version=version,
                     )
+                prefix = ["lake", "env"]
                 setup = report.with_name("setup.json")
                 diagnostics = build.stderr
                 # Audit Lake's actual compiler output. setup-file alone contains
@@ -168,8 +169,9 @@ class LeanChecker:
                     config["importArts"][config["name"]] = [
                         [str(p) for p in parts if p.exists()]
                     ]
+                # Both paths need the project setup. With unsolved goals the
+                # audit re-elaborates the source to validate the requested target.
                 setup.write_text(json.dumps(config))
-                prefix = ["lake", "env"]
             audit = process.run(
                 *prefix,
                 "lean",
