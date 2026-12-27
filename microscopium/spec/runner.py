@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Protocol, overload
 
+from microscopium.spec.provenance import Evidence
 from microscopium.spec.binding import CheckOptions, SpecBinding
 from microscopium.spec.result import BindingInfo, CheckResult, SuiteResult, Verdict
 
@@ -50,8 +51,10 @@ class CheckRunner:
         *,
         cache: ResultCache | None = None,
         preflight: Preflight | None = None,
+        evidence: dict[str, dict] | None = None,
         projects: Mapping[str, str | Path] | None = None,
     ):
+        self.evidence = Evidence({} if evidence is None else evidence)
         self.projects = dict(projects or {})
         self.preflight = preflight or type(self).default_preflight()
         self.cache = (
@@ -102,7 +105,10 @@ class CheckRunner:
         return SuiteResult(
             [
                 (
-                    BindingInfo.capture(binding),
+                    replace(
+                        BindingInfo.capture(binding),
+                        tests=self.evidence.select(binding),
+                    ),
                     self.verify(binding, timeout=timeout, force=force),
                 )
                 for binding in bindings

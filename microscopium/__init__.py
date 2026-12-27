@@ -1,3 +1,4 @@
+from microscopium.spec.provenance import Evidence
 from microscopium.spec.relation import Condition, Relation
 from microscopium.adapter.lean import LeanChecker
 from microscopium.adapter.cache import FileCache
@@ -21,6 +22,7 @@ from microscopium.spec import (
 )
 
 __all__ = [
+    "Evidence",
     "Condition",
     "Relation",
     "BindingInfo",
