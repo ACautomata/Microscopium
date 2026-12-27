@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from contextlib import redirect_stdout
 
-from microscopium import BindingInfo, SpecRegistry, Verdict
+from microscopium import BindingInfo, Evidence, Manifest, SpecRegistry, Verdict
 
 
 class CommandLine:
@@ -14,14 +14,30 @@ class CommandLine:
         run = commands.add_parser("run", help="Check discovered specs")
         run.add_argument("--json", action="store_true", help="Emit a JSON suite result")
         run.add_argument("--no-cache", action="store_true", help="Force fresh checks")
-        run.add_argument(
-            "--project",
-            action="append",
-            default=[],
-            metavar="NAME=ROOT",
-            help="Map a logical Lean project to its absolute Lake root (repeatable)",
+        manifest = commands.add_parser(
+            "manifest", help="Emit a Lean relation manifest as JSON"
         )
-        for command in (listing, run):
+        manifest.add_argument(
+            "--strict",
+            action="store_true",
+            help="Require nonempty coverage, sources and passing test evidence",
+        )
+        manifest.add_argument(
+            "--require", action="append", default=[], metavar="RELATION_ID"
+        )
+        manifest.add_argument(
+            "--require-function", action="append", default=[], metavar="MODULE.FUNCTION"
+        )
+        manifest.add_argument("--evidence", type=Path)
+        for command in (run, manifest):
+            command.add_argument(
+                "--project",
+                action="append",
+                default=[],
+                metavar="NAME=ROOT",
+                help="Map a logical Lean project to its absolute Lake root (repeatable)",
+            )
+        for command in (listing, run, manifest):
             command.add_argument(
                 "--language",
                 action="append",
@@ -64,6 +80,26 @@ class CommandLine:
             for binding in registry.bindings
             if not args.language or binding.language in args.language
         ]
+        if args.command == "manifest":
+            try:
+                evidence = (
+                    Evidence.from_json(args.evidence.read_text())
+                    if args.evidence
+                    else {}
+                )
+                result = Manifest.build(
+                    bindings,
+                    projects=registry.runner.projects,
+                    strict=args.strict,
+                    required=args.require,
+                    required_functions=args.require_function,
+                    evidence=evidence,
+                )
+            except (OSError, ValueError) as error:
+                self.parser.error(str(error))
+            print(result.to_json())
+            return 0 if result.passed else 1
+
         if not bindings and not getattr(args, "json", False):
             print("0 bindings")
             return 0

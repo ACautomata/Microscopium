@@ -1,3 +1,4 @@
+from microscopium.spec.manifest import Manifest
 from microscopium.spec.provenance import Evidence
 from microscopium.spec.relation import Condition, Relation
 from microscopium.adapter.lean import LeanChecker
@@ -22,6 +23,7 @@ from microscopium.spec import (
 )
 
 __all__ = [
+    "Manifest",
     "Evidence",
     "Condition",
     "Relation",
