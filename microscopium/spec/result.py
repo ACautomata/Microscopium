@@ -131,7 +131,8 @@ class SuiteResult:
         report = json.loads(text)
         if not isinstance(report, dict) or not isinstance(report.get("entries"), list):
             raise ValueError("Expected a report with an entries array")
-        if report.get("schema_version", 1) != 1:
+        version = report.get("schema_version", 1)
+        if type(version) is not int or version != 1:
             raise ValueError("Unsupported report schema")
         try:
             for item in report["entries"]:

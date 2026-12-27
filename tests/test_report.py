@@ -123,8 +123,14 @@ class TestReport(unittest.TestCase):
         declared = tomllib.loads(project.read_text())["project"]["version"]
         self.assertEqual(SuiteResult([]).microscopium_version, declared)
         self.assertIsNone(SuiteResult.from_json('{"entries":[]}').microscopium_version)
-        with self.assertRaisesRegex(ValueError, "schema"):
-            SuiteResult.from_json('{"schema_version":2,"entries":[]}')
+
+    def test_report_schema_requires_integer_one_when_present(self):
+        valid = SuiteResult.from_json('{"schema_version":1,"entries":[]}')
+        self.assertEqual(valid.entries, [])
+        for version in (True, 1.0, "1", None, [], {}, 2):
+            text = json.dumps({"schema_version": version, "entries": []})
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "schema"):
+                SuiteResult.from_json(text)
 
     def test_rejects_malformed_reports(self):
         for text in ("[]", "{}", '{"entries":{}}', '{"entries":[null]}'):
