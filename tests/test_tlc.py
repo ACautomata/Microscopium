@@ -93,7 +93,9 @@ class TestTlc(unittest.TestCase):
         self.assertIn("ready", result.raw_output)
         self.assertLess(time.monotonic() - start, 4)
 
-    @unittest.skipUnless(os.getenv("MICROSCOPIUM_INTEGRATION") == "1", "opt-in real TLC")
+    @unittest.skipUnless(
+        os.getenv("MICROSCOPIUM_INTEGRATION") == "1", "opt-in real TLC"
+    )
     def test_default_runner_against_real_tlc(self):
         for name, verdict in [
             ("pass", Verdict.PASSED),
@@ -103,7 +105,7 @@ class TestTlc(unittest.TestCase):
             @check(TLA("fixtures/Tiny.tla", config=f"fixtures/{name}.cfg"))
             def Next(): ...
 
-            result = CheckRunner().verify(Next, force=True)
+            [(_, result)] = CheckRunner().verify(Next, force=True).entries
             if result.verdict == Verdict.UNAVAILABLE:
                 self.skipTest(result.reason)
             self.assertEqual(result.verdict, verdict, result)

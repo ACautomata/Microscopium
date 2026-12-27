@@ -1,9 +1,9 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, overload
 
 from microscopium.spec.binding import CheckOptions, SpecBinding
-from microscopium.spec.result import CheckResult, Verdict
+from microscopium.spec.result import BindingInfo, CheckResult, SuiteResult, Verdict
 
 
 class Checker(Protocol):
@@ -55,20 +55,63 @@ class CheckRunner:
         )
         self.checker = checker if checker is not None else type(self).default_checker()
 
+    def verify_all(
+        self,
+        bindings: Iterable[SpecBinding],
+        *,
+        timeout: float | None = None,
+        force: bool = False,
+    ) -> SuiteResult:
+        return SuiteResult(
+            [
+                (
+                    BindingInfo.capture(binding),
+                    self.verify(binding, timeout=timeout, force=force),
+                )
+                for binding in bindings
+            ]
+        )
+
+    @overload
+    def verify(
+        self,
+        fn_or_binding: SpecBinding,
+        *,
+        timeout: float | None = None,
+        force: bool = False,
+    ) -> CheckResult: ...
+
+    @overload
+    def verify(
+        self,
+        fn_or_binding: Callable,
+        *,
+        timeout: float | None = None,
+        force: bool = False,
+    ) -> SuiteResult: ...
+
     def verify(
         self,
         fn_or_binding: Callable | SpecBinding,
         *,
         timeout: float | None = None,
         force: bool = False,
+    ) -> CheckResult | SuiteResult:
+        """Check a single binding or all declarations on a function in collection order."""
+        if not isinstance(fn_or_binding, SpecBinding):
+            return self.verify_all(
+                getattr(fn_or_binding, "__microscopium__", ()),
+                timeout=timeout,
+                force=force,
+            )
+        try:
+            return self._check(fn_or_binding, timeout, force)
+        except Exception as error:
+            return CheckResult(Verdict.ERROR, reason=f"{type(error).__name__}: {error}")
+
+    def _check(
+        self, binding: SpecBinding, timeout: float | None, force: bool
     ) -> CheckResult:
-        """For stacked declarations, verify the first binding (innermost decorator)."""
-        binding = fn_or_binding
-        if not isinstance(binding, SpecBinding):
-            bindings = getattr(binding, "__microscopium__", ())
-            if not bindings:
-                return CheckResult(Verdict.ERROR, reason="No spec binding")
-            binding = bindings[0]
         if binding.timeout is not None:
             timeout = (
                 binding.timeout if timeout is None else min(timeout, binding.timeout)
@@ -103,10 +146,7 @@ class CheckRunner:
                     return cached
             except (OSError, RuntimeError, ValueError):
                 pass
-        try:
-            result = check(spec, config, binding.options, timeout)
-        except Exception as error:
-            return CheckResult(Verdict.ERROR, reason=f"{type(error).__name__}: {error}")
+        result = check(spec, config, binding.options, timeout)
         if (
             cache is not None
             and key is not None

@@ -15,6 +15,12 @@ class CommandLine:
         run.add_argument("--no-cache", action="store_true", help="Force fresh checks")
         for command in (listing, run):
             command.add_argument(
+                "--language",
+                action="append",
+                choices=("tla", "lean"),
+                help="Select a language (repeatable)",
+            )
+            command.add_argument(
                 "--exclude",
                 action="append",
                 default=[],
@@ -38,8 +44,17 @@ class CommandLine:
         except Exception as error:
             self.parser.error(f"cannot collect {target!r}: {error}")
 
+        bindings = [
+            binding
+            for binding in registry.bindings
+            if not args.language or binding.language in args.language
+        ]
+        if not bindings and not getattr(args, "json", False):
+            print("0 bindings")
+            return 0
+
         if args.command == "run":
-            suite = registry.run_all(force=args.no_cache)
+            suite = registry.runner.verify_all(bindings, force=args.no_cache)
             if args.json:
                 print(suite.to_json())
             else:
@@ -74,14 +89,15 @@ class CommandLine:
                 return 1
             return 3 if Verdict.UNAVAILABLE in verdicts else 0
 
-        for binding in registry.bindings:
+        for binding in bindings:
             print(self.describe(BindingInfo.capture(binding)))
         return 0
 
     def describe(self, info: BindingInfo) -> str:
         if info.language == "lean":
-            return f"{info.module}.{info.function} lean {info.spec}"
-        return f"{info.module}.{info.function} {info.spec} ({info.config}) operator={info.operator}"
+            target = f" theorem={info.theorem}" if info.theorem is not None else ""
+            return f"{info.module}.{info.function} lean {info.spec}{target}"
+        return f"{info.module}.{info.function} tla {info.spec} ({info.config}) operator={info.operator}"
 
 
 def main() -> int:

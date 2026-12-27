@@ -30,7 +30,7 @@ class TestRegistry(unittest.TestCase):
             ],
         )
 
-    def test_stacked_declarations_keep_first_duplicate(self):
+    def test_rediscovery_keeps_distinct_declarations_once(self):
         options = CheckOptions(workers=4, extra_args=["-gzip"])
 
         @check(TLA("A.tla", config="/other.cfg", operator="A"))
@@ -57,6 +57,14 @@ class TestRegistry(unittest.TestCase):
                 ),
                 SpecBinding(
                     step, Path("/B.tla"), Path("/B.cfg"), "step", 300, CheckOptions()
+                ),
+                SpecBinding(
+                    step,
+                    Path(__file__).parent / "A.tla",
+                    Path("/other.cfg"),
+                    "A",
+                    300,
+                    CheckOptions(),
                 ),
             ],
         )

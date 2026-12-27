@@ -62,12 +62,16 @@ class BindingInfo:
     timeout: float | None
     options: CheckOptions
     language: str = "tla"
+    theorem: str | None = None
+    trusted_axioms: tuple[str, ...] = ()
+    project_root: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
 
     @classmethod
     def capture(cls, binding: SpecBinding) -> "BindingInfo":
+        lean = binding.lean
         return cls(
             binding.function.__module__,
             binding.function.__qualname__,
@@ -77,6 +81,9 @@ class BindingInfo:
             binding.timeout,
             binding.options,
             binding.language,
+            lean.theorem if lean else None,
+            tuple(lean.trusted_axioms) if lean else (),
+            str(lean.project_root) if lean and lean.project_root is not None else None,
         )
 
 
@@ -100,6 +107,7 @@ class SuiteResult:
         for item in json.loads(text)["entries"]:
             binding = item["binding"]
             binding["options"] = CheckOptions(**binding["options"])
+            binding["trusted_axioms"] = tuple(binding.get("trusted_axioms", ()))
             entries.append(
                 (BindingInfo(**binding), CheckResult.from_dict(item["result"]))
             )
