@@ -18,7 +18,7 @@ class TlaPlugin:
             and collector.config.getoption("--tla")
         ):
             registry = SpecRegistry()
-            for index, binding in enumerate(registry.collect(collector.obj), 1):
+            for index, binding in enumerate(registry.collect_module(collector.obj), 1):
                 fn = binding.function
                 spec = binding.spec.name if binding.spec else "unknown"
                 name = f"test_tla[{fn.__module__}::{fn.__qualname__}::{spec}::{index}]"

@@ -1,6 +1,7 @@
 import os
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
@@ -13,6 +14,16 @@ from tlacheck import (
     check,
 )
 from tlacheck.adapter.cache import FileCache
+from tlacheck.adapter.tlc import TlcChecker
+from tlacheck.adapter.toolchain import Toolchain
+
+
+class Resolver:
+    def __init__(self, path):
+        self.path = path
+
+    def resolve(self):
+        return self.path
 
 
 class TestCache(unittest.TestCase):
@@ -138,3 +149,46 @@ class TestCache(unittest.TestCase):
         self.assertEqual(runner.verify(self.fn).verdict, Verdict.PASSED)
         self.assertEqual(runner.verify(Missing).verdict, Verdict.ERROR)
         self.checker.check.assert_called_once()
+
+    def test_cache_tracks_jar_selected_only_by_checker(self):
+        run = Mock(
+            return_value=CompletedProcess(
+                [], 0, "Model checking completed. No error has been found."
+            )
+        )
+        probe = Mock(return_value=True)
+        tools = Toolchain(jar=self.jar, probe=probe)
+        runner = CheckRunner(
+            TlcChecker(toolchain=tools, run=run), cache=FileCache(self.root)
+        )
+        runner.verify(self.fn)
+        runner.verify(self.fn)
+        self.assertEqual(run.call_count, 1)
+        self.jar.write_bytes(b"two")
+        runner.verify(self.fn)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(probe.call_count, 3)
+
+    def test_java_startup_failure_is_retried(self):
+
+        run = Mock(
+            side_effect=[
+                CompletedProcess(
+                    [], 1, "Error: Could not find or load main class tlc2.TLC"
+                ),
+                CompletedProcess(
+                    [], 0, "Model checking completed. No error has been found."
+                ),
+            ]
+        )
+        runner = CheckRunner(
+            TlcChecker(toolchain=Resolver(self.jar), run=run),
+            cache=FileCache(self.root),
+        )
+        self.assertEqual(runner.verify(self.fn).verdict, Verdict.UNAVAILABLE)
+        self.assertEqual(runner.verify(self.fn).verdict, Verdict.PASSED)
+
+    def test_operator_inside_nested_comment_never_reaches_checker(self):
+        self.spec.write_text('Label == "(*"\n(* (* nested *)\nNext == TRUE\n*)')
+        self.assertEqual(self.runner().verify(self.fn).verdict, Verdict.ERROR)
+        self.checker.check.assert_not_called()

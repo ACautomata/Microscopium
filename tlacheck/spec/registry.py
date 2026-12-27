@@ -1,15 +1,18 @@
-import sys
-from fnmatch import fnmatch
-from importlib import import_module
-from pathlib import Path
 from types import FunctionType, ModuleType
+from typing import Protocol
 
 from tlacheck.spec.binding import SpecBinding
 from tlacheck.spec.result import BindingInfo, SuiteResult
 from tlacheck.spec.runner import Checker, CheckRunner, ResultCache
 
 
+class Discovery(Protocol):
+    def discover(self, target, exclude) -> list: ...
+
+
 class SpecRegistry:
+    discovery: Discovery
+
     def __init__(
         self, checker: Checker | None = None, *, cache: ResultCache | None = None
     ):
@@ -38,18 +41,13 @@ class SpecRegistry:
 
         Exclusion globs match relative paths or individual path components.
         """
-        if isinstance(target, (str, Path)):
-            path = Path(target)
-            if isinstance(target, str) and not path.exists():
-                target = import_module(target)
-                if hasattr(target, "__path__"):
-                    for directory in target.__path__:
-                        self._scan(Path(directory).resolve(), exclude)
-                    return self.bindings
-            else:
-                self._scan(path.resolve(), exclude)
-                return self.bindings
-        self._visit(target)
+        for item in self.discovery.discover(target, exclude):
+            self._visit(item)
+        return self.bindings
+
+    def collect_module(self, module: ModuleType) -> list[SpecBinding]:
+        """Inspect only this module, even if it is a package initializer."""
+        self._visit(module)
         return self.bindings
 
     def _visit(self, target):
@@ -71,30 +69,3 @@ class SpecRegistry:
         for binding in getattr(target, "__tlacheck__", ()):
             key = binding.spec, binding.config, binding.operator
             self._bindings.setdefault(key, binding)
-
-    def _scan(self, root: Path, exclude):
-        base = root if root.is_dir() else root.parent
-        while (base / "__init__.py").is_file() and base != base.parent:
-            base = base.parent
-        sys.path.insert(0, str(base))
-        try:
-            files = [root] if root.is_file() else sorted(root.rglob("*.py"))
-            for file in files:
-                relative = file.relative_to(root) if root.is_dir() else Path(file.name)
-                if any(
-                    fnmatch(name, pattern)
-                    for pattern in exclude
-                    for name in (relative.as_posix(), *relative.parts)
-                ):
-                    continue
-                parts = file.relative_to(base).with_suffix("").parts
-                if parts[-1] == "__init__":
-                    parts = parts[:-1]
-                module = import_module(".".join(parts))
-                if Path(module.__file__).resolve() != file:
-                    raise ImportError(
-                        f"Module {module.__name__} already loaded from another path"
-                    )
-                self._visit(module)
-        finally:
-            sys.path.remove(str(base))

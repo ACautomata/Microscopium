@@ -1,7 +1,6 @@
 import argparse
 import sys
 from contextlib import redirect_stdout
-from pathlib import Path
 
 from tlacheck import BindingInfo, SpecRegistry, Verdict
 
@@ -32,16 +31,12 @@ class CommandLine:
     def execute(self) -> int:
         args = self.parser.parse_args()
         registry = SpecRegistry()
-        cwd = str(Path.cwd())
-        sys.path.insert(0, cwd)
         try:
             with redirect_stdout(sys.stderr):
                 for target in args.targets:
                     registry.collect(target, exclude=args.exclude)
         except Exception as error:
             self.parser.error(f"cannot collect {target!r}: {error}")
-        finally:
-            sys.path.remove(cwd)
 
         if args.command == "run":
             suite = registry.run_all(force=args.no_cache)
