@@ -14,6 +14,8 @@ class CheckOptions:
 @dataclass(frozen=True)
 class Lean:
     path: str | Path
+    theorem: str | None = None
+    trusted_axioms: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

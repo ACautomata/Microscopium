@@ -6,7 +6,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from microscopium.spec.binding import SpecBinding
+from microscopium.spec.binding import Lean, SpecBinding
 from microscopium.spec.result import CheckResult, Verdict
 
 
@@ -45,6 +45,8 @@ class LeanProcess:
 
 class LeanChecker:
     def check(self, binding: SpecBinding, timeout: float | None) -> CheckResult:
+        if "sorryAx" in binding.lean.trusted_axioms:
+            return CheckResult(Verdict.ERROR, "sorryAx cannot be trusted")
         source = binding.spec
         if not source or not source.is_file():
             return CheckResult(Verdict.ERROR, "Lean file unavailable")
@@ -65,7 +67,7 @@ class LeanChecker:
                 return CheckResult(
                     Verdict.UNAVAILABLE, probe.stdout or "Lean 4 unavailable"
                 )
-            return self.audit(source, version, process)
+            return self.audit(source, version, process, binding.lean)
         except subprocess.TimeoutExpired as error:
             return CheckResult(Verdict.TIMEOUT, str(error), lean_version=version)
         except OSError as error:
@@ -79,11 +81,18 @@ class LeanChecker:
                 Verdict.ERROR, f"Lean audit failed: {error}", lean_version=version
             )
 
-    def audit(self, source: Path, version: str, process: LeanProcess) -> CheckResult:
+    def audit(
+        self, source: Path, version: str, process: LeanProcess, spec: Lean
+    ) -> CheckResult:
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "audit.json"
             audit = process.run(
-                "lean", "--run", Path(__file__).with_name("Audit.lean"), source, report
+                "lean",
+                "--run",
+                Path(__file__).with_name("Audit.lean"),
+                source,
+                report,
+                *([] if spec.theorem is None else [spec.theorem]),
             )
             if audit.returncode:
                 verdict = Verdict.ERROR
@@ -102,13 +111,17 @@ class LeanChecker:
             if data["theorems"] < 1:
                 return CheckResult(
                     Verdict.ERROR,
-                    "No local theorem",
+                    "No local theorem"
+                    if spec.theorem is None
+                    else f"No local theorem named {spec.theorem!r}",
                     audit.stdout,
                     lean_version=version,
                 )
             axioms = sorted(data["axioms"])
             unknown = sorted(
-                set(axioms) - {"propext", "Classical.choice", "Quot.sound"}
+                set(axioms)
+                - {"propext", "Classical.choice", "Quot.sound"}
+                - set(spec.trusted_axioms)
             )
             return CheckResult(
                 Verdict.UNPROVEN if unknown else Verdict.PASSED,
