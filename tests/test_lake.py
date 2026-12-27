@@ -30,6 +30,24 @@ class TestLake(unittest.TestCase):
         (binding,) = SpecRegistry().collect(example)
         return binding
 
+    def test_unsolved_goals_keep_project_imports_and_diagnostics(self):
+        self.source.with_name("Sub.lean").write_text("theorem dep : True := trivial")
+        proof = (
+            "import Demo.Sub\ntheorem complete : True := dep\n"
+            "theorem unfinished : True ∧ True := by constructor\n"
+        )
+        self.source.write_text(proof)
+        for theorem in (None, "complete"):
+            with self.subTest(theorem=theorem):
+                result = CheckRunner().verify(self.binding(theorem=theorem))
+                self.assertEqual(result.verdict, Verdict.UNPROVEN, result)
+                self.assertIn("Tactic.unsolvedGoals", result.raw_output)
+                self.assertNotIn("No such file", result.raw_output)
+                self.assertNotIn("uncaught exception", result.raw_output)
+        self.source.write_text(proof + "def invalid : Nat := True")
+        result = CheckRunner().verify(self.binding(theorem="complete"))
+        self.assertEqual(result.verdict, Verdict.ERROR, result)
+
     def test_rechecks_imports_after_edits(self):
         self.source.write_text("import Demo.Sub\ntheorem ok : True := dep")
         dep = self.source.with_name("Sub.lean")
