@@ -1,4 +1,18 @@
 from tlacheck.spec.binding import CheckDecorator, CheckOptions, SpecBinding, check
 from tlacheck.spec.registry import SpecRegistry
+from tlacheck.spec.result import BindingInfo, CheckResult, SuiteResult, Verdict
+from tlacheck.spec.runner import Checker, CheckRunner
 
-__all__ = ["CheckDecorator", "CheckOptions", "SpecBinding", "SpecRegistry", "check"]
+__all__ = [
+    "BindingInfo",
+    "SuiteResult",
+    "CheckDecorator",
+    "CheckOptions",
+    "SpecBinding",
+    "SpecRegistry",
+    "check",
+    "CheckResult",
+    "Verdict",
+    "Checker",
+    "CheckRunner",
+]

@@ -5,11 +5,22 @@ from pathlib import Path
 from types import FunctionType, ModuleType
 
 from tlacheck.spec.binding import SpecBinding
+from tlacheck.spec.result import BindingInfo, SuiteResult
+from tlacheck.spec.runner import Checker, CheckRunner
 
 
 class SpecRegistry:
-    def __init__(self):
+    def __init__(self, checker: Checker | None = None):
+        self.runner = CheckRunner(checker)
         self._bindings = {}
+
+    def run_all(self) -> SuiteResult:
+        return SuiteResult(
+            [
+                (BindingInfo.capture(binding), self.runner.verify(binding))
+                for binding in self.bindings
+            ]
+        )
 
     @property
     def bindings(self) -> list[SpecBinding]:
