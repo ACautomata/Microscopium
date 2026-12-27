@@ -1,0 +1,89 @@
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from importlib.util import find_spec
+from pathlib import Path
+
+
+@unittest.skipUnless(find_spec("pytest"), "requires the pytest extra")
+class PytestPluginTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        (self.root / "unrelated.py").write_text(
+            "raise RuntimeError('unexpected import')"
+        )
+        (self.root / "test_model.py").write_text(
+            """from tlacheck import check
+
+@check(spec="Model.tla", config="large.cfg")
+@check(spec="Model.tla")
+def advance():
+    raise AssertionError("must never execute the bound function")
+"""
+        )
+
+    def pytest(self, *args):
+        return subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "-p",
+                "tlacheck.adapter.pytest",
+                "-q",
+                *args,
+            ],
+            cwd=self.root,
+            env=dict(
+                os.environ,
+                PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+                PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+            ),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+
+    def test_only_generates_unique_items_when_enabled(self):
+        disabled = self.pytest("--collect-only")
+        self.assertEqual(disabled.returncode, 5, disabled.stdout)
+        enabled = self.pytest("--tla", "--collect-only")
+        self.assertEqual(enabled.returncode, 0, enabled.stdout)
+        items = [line for line in enabled.stdout.splitlines() if "::test_tla[" in line]
+        self.assertEqual(len(set(items)), 2, enabled.stdout)
+        for item in items:
+            self.assertIn("test_tla[test_model::advance::Model.tla", item)
+
+    def test_reports_preflight_error_for_each_missing_spec(self):
+        result = self.pytest("--tla")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("2 failed", result.stdout)
+        self.assertIn("ERROR: Missing file", result.stdout)
+        self.assertIn("Model.tla", result.stdout)
+
+    def test_displays_counterexample_and_runs_remaining_bindings(self):
+        (self.root / "Model.tla").write_text("advance == TRUE")
+        for name in ("Model.cfg", "large.cfg"):
+            (self.root / name).touch()
+        (self.root / "conftest.py").write_text(
+            """from tlacheck import CheckRunner, CheckResult, CounterexampleTrace, Verdict
+
+class ModelChecker:
+    def check(self, spec, config, options, timeout):
+        if config.name == "large.cfg":
+            return CheckResult(Verdict.PASSED)
+        return CheckResult(Verdict.VIOLATED, trace=CounterexampleTrace([{"x": "0"}, {"x": "1"}]))
+
+CheckRunner.default_checker = ModelChecker
+"""
+        )
+        result = self.pytest("--tla")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("1 failed, 1 passed", result.stdout)
+        self.assertIn("VIOLATED", result.stdout)
+        self.assertIn("1: {'x': '0'}", result.stdout)
+        self.assertIn("2: {'x': '1'}", result.stdout)
