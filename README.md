@@ -194,66 +194,37 @@ MICROSCOPIUM_INTEGRATION=1 make check
 最后一条命令会使用真实 TLC，覆盖 API、安装后的 CLI 和 pytest 插件自动发现。
 缺少 Java 或无法取得 jar 时跳过真实 TLC 测试。
 
+`make check` 运行单元测试（与 `.github/workflows/ci.yml` 一致）；Git Flow 与 Python OOP 规则检查由 Sagittarius 插件负责（`/sagittarius:lint`）。
+
 ## 仓库协作
 
-本仓库的协作工具链整合自模板仓库 [ACautomata/Ordo](https://github.com/ACautomata/Ordo)：基于 GitHub Issues、Matt Pocock 工程技能（`mattpocock-skills`）与 pstack 组织协作，内置 Git Flow + Conventional Commits 分支/提交规范、确定性 Python OOP 检查、两阶段 AI 代码审查，以及首次启动即自动补齐分支、rulesets、triage 标签、Actions secrets 与 Claude 插件的自举机制。
+本仓库与 Git Flow 规范、Conventional Commits、Python OOP 静态检查、auto mode 权限规则、短期分支生命周期和 PR AI 审查重合的仓库内工具链已全部移除，统一改由已安装的 **Sagittarius** Claude Code 插件（`sagittarius@sagittarius`）提供：
+
+- **本地规则与门禁**：Sagittarius 的 SessionStart / PreToolUse / PostToolUse hooks 直接生效，规则只读取插件内置的 `config/gitflow.toml` 与 `config/python-rules.toml`，不读取仓库根目录的规则文件，也不写入仓库 `.claude/settings.json` 或 `.githooks/`。
+- **云端 CI 与分支回收**：以下文件是 Sagittarius `init` 部署的原样资产，请勿手工编辑（升级或补齐时运行 `/sagittarius:init`）：
+  - `.github/workflows/git-flow-lint.yml`（提供必需的 `git-flow` PR 检查）
+  - `.github/workflows/issue-branch-lifecycle.yml`
+  - `.github/workflows/claude-review.yml`（只读 AI Reviewer；需你在 GitHub 仓库 Settings → Secrets and variables → Actions 自行配置 `ANTHROPIC_API_KEY` 后才会启用模型调用）
+  - `.github/sagittarius/`（`flowrules.py`、`lifecycle.py`、`lifecycle_core.py`、`pr_lint.py`、`gitflow.toml`）
+- **分支与权限规则入口**：
+  - `/sagittarius:gitflow`：查看 Git Flow、Conventional Commits、worktree 分支映射与 review 循环规则。
+  - `/sagittarius:lint`：手动运行 Python OOP 与 Git Flow 检查。
+  - `/sagittarius:doctor`：只读诊断权限规则同步状态、Git Flow 与 AI review 就绪状态。
+  - `/sagittarius:sync`（仅用户本人显式调用）：把插件的 7 条 `soft_deny`、1 条 `hard_deny` 和 13 条 `permissions.deny` 同步到用户级 `~/.claude/settings.json`，并清理早期 Ordo 遗留的旧 soft deny 条目。
+  - PR AI 审查循环：通过 `review attach` / `review stop` / `review status` / `review resume`（由 `/sagittarius:gitflow` 指引调用插件 `cli.py review ...`）接管、停止或恢复。
 
 ## 内容
 
 | 路径 | 作用 |
 | --- | --- |
-| `AGENTS.md` | 唯一仓库入口（不另建 `CLAUDE.md`，Claude Code 原生读取 `AGENTS.md`），避免 `setup-matt-pocock-skills` 把 `## Agent skills` 写进两个文件 |
-| `docs/agents/` | `issue-tracker.md`、`triage-labels.md`、`domain.md` 与 `setup-matt-pocock-skills` 种子一致；另有 `git-flow.md`、`auto-mode.md` |
-| `.claude/settings.json` | 声明 `mattpocock` / `cursor-plugins` 插件市场，启用 `mattpocock-skills` 与 `pstack`，注册 `SessionStart` 自举与 review autofix hook |
-| `.claude/rules/pstack-models.md` | 项目级 pstack 模型规则（Claude Code 自动加载，格式同 `setup-pstack`） |
-| `.claude/hooks/` | `bootstrap.sh`（首次启动幂等自举）与 `review-autofix-*.sh`（监听 PR 的 AI 审查结果、返回给会话并在停止前提醒未处理项） |
-| `GLOSSARY.md` | 领域术语文档（符合 `domain-modeling` 的 `GLOSSARY-FORMAT.md`）；ADR 按需懒创建于 `docs/adr/0001-<slug>.md` |
-| `gitflow.toml` | Git Flow 与 Conventional Commits 规则的唯一来源 |
-| `python-rules.toml` | Python OOP/组合规则的确定性检查配置（属性上限、允许的第三方基类等）及覆盖范围注释 |
-| `auto-mode.toml` | `~/.claude/rules/` 中未被确定性检查覆盖、且无法确定性化的判断性规则的 auto mode soft deny 源文件（由自举合并进 `~/.claude/settings.json`，见 `docs/agents/auto-mode.md`） |
-| `Makefile` | 任务运行器：`make help` 列出全部任务（hooks、lint、test、bootstrap、issue 分支生命周期、AI 审查）；目标只调用 `.github/` 与 `.githooks/lib/` 中的代码 |
-| `.githooks/` | `lib/lint_git.py`（分支/提交/PR 校验）、`lib/lint_python.py`（Python OOP 规则的 AST 确定性检查）与 `pre-commit`、`commit-msg`、`pre-push` 钩子（只调用 `make` 目标） |
-| `.github/` | `bootstrap_repo.py`、`branch_lifecycle.py`、`ai_review.py`、`review_autofix.py` 与 `review/`：仓库自举、短期分支回收、AI 审查范围与发布、review autofix 监听逻辑（无 `scripts/` 目录） |
-| `REVIEW.md` | PR-Agent 和 Claude Code 共用的审查策略 |
-| `.github/workflows/` | `git-flow lint`、`issue branch lifecycle` 与 `AI review` |
-| `.github/rulesets/` | GitHub 分支 ruleset 定义（保护 `main`/`develop`、限制分支创建名） |
-
-## 初始化
-
-1. 本机准备好前置条件：
-   - `gh auth login`（有本仓库 admin 权限）；
-   - AI 审查用的 API key 通过仓库 Actions secret `ANTHROPIC_API_KEY` 提供；需要在本地重新设置时写入 gitignored 的 `.env`（`echo 'ANTHROPIC_API_KEY=<你的 BigModel key>' > .env`）或 `export ANTHROPIC_API_KEY=...`；若当前 `gh` 登录 token 权限不足（rulesets、标签或 Actions secrets），可在 `.env` 中另配 `GH_ADMIN_TOKEN`（同时需要 Administration、Secrets、Issues 的读写权限）。
-   - 若仓库为**私有**且个人账号是 **GitHub Free**，GitHub 不会启用私有仓库的 rulesets（需 GitHub Pro 或把仓库设为公开）。
-2. 在仓库目录启动 Claude Code 并接受工作区信任提示：
-   - `SessionStart` 会自动通过 `make bootstrap-auto` 运行仓库自举（`.github/bootstrap_repo.py --auto`，幂等），完成本地 hooks、`develop` 分支、关闭“合并后自动删分支”（交给 issue 生命周期）、triage 标签、rulesets、`ANTHROPIC_API_KEY` secret、auto mode soft deny 同步，以及 `mattpocock-skills`、`pstack` 插件安装。
-   - 若插件是在本次会话中途安装的，执行 `/reload-plugins` 或重开会话即可加载 `/mattpocock-skills:*` 与 `/pstack:*`。
-   - 不启动 Claude Code 时，也可直接运行 `make bootstrap`；预览动作用 `make bootstrap-dry-run`。
-
-所有任务通过根目录 `Makefile` 运行（`make help`），不再使用 `scripts/` 目录。可运行 `/mattpocock-skills:setup-matt-pocock-skills` 和 `/pstack:setup-pstack` 复核/定制配置。
-
-## AI 检查
-
-配置仓库 Actions secret `ANTHROPIC_API_KEY` 后，PR-Agent 先快审并更新 PR 描述，快审没有阻塞问题时再由 Claude Code Action 深审。两者共用一条持续更新的 PR 评论。前两轮审查完整 PR，第三轮起只审增量。第三轮或之后仍有阻塞问题时，工作流会暂停并请作者重新考虑方案。调整后，作者或维护者可评论 `/review restart` 重新开始。
-
-会话中创建 PR 时，review autofix hooks 会专门监听该 PR，阻塞等待 AI 审查结果并返回给会话，由 hook 消息直接给出处理规则；状态持久化，Claude Code 重启后自动恢复。详见 [Review autofix](docs/agents/git-flow.md#review-autofix)。
-
-## 校验规则
-
-- 分支：`main`、`develop`（受保护）、`feature/<kebab-case>`、`release/<x.y.z>`、`hotfix/<x.y.z>`、`support/<major>.x`。
-- 提交：Conventional Commits `<type>(<scope>): <summary>`。
-- PR：head → base 符合 Git Flow，描述必须链接至少一个 issue（如 `Closes #12`）；`release/*`、`hotfix/*` squash 合入 `main` 后通过 `main` → `develop` 的 merge commit 同步 PR 回合。
-- 短期分支删除：`feature/*`、`release/*`、`hotfix/*` 禁止手动删除（本地 `pre-push` 拦截，合并 PR 不加 `--delete-branch`；网页/API 误删且关联 issue 未关闭时由看门狗自动恢复），统一由 `issue-branch-lifecycle.yml` 在关联 issue 全部关闭且分支无 open PR 后自动删除；issue 本身只关闭不物理删除。详见 `docs/agents/git-flow.md`。
-
-## Python 提交前确定性检查
-
-`.githooks/lib/lint_python.py` 用纯 `ast` 对 Python OOP/组合规则做确定性检查（零第三方依赖），在 `pre-commit`（检查 git 暂存区中的 `.py` 文件）和 CI（检查全部 `.py` 文件）强制执行：
-
-- 禁止模块级自由函数（`main` 除外）及模块级赋值 lambda（`PY101`）。
-- 禁止继承具体实现类；只允许 `Protocol`/`ABC` 接口（含跨文件定义的接口）、异常类、`NamedTuple`/`TypedDict`/`Enum` 及 `python-rules.toml` 里 `allowed_bases` 配置的框架基类（`PY201`）。
-- 普通类最多 10 个实例属性（`dataclass` 等纯数据类豁免），禁止用 `self.context/state/data/options` 存非结构化 `dict` 绕过（`PY301`/`PY302`）。
-- 禁止 `Helper`/`Utils`/`Common` 等泛化类名、下划线开头的私有类名、嵌套/函数内类、纯静态方法工具类（`PY401`–`PY403`）。
-- 禁止目录/包名含下划线（`PY501`）；禁止相对 import、`try` 块内 import、函数或类体内 import（`PY601`–`PY603`）。
-
-哪些属于确定性覆盖、哪些仍需人工评审（如“职责是否单一”“调用方是否依赖接口类型”），已在 `python-rules.toml` 头部注释中逐条写明。手动运行：`make lint-python` 或 `make lint-python-staged`。
-
-无法确定性化的判断性规则由 auto mode soft deny 在工具调用时软约束，见 `docs/agents/auto-mode.md`。
+| `microscopium/` | 核心库：`check` 装饰器、绑定收集、TLC / Lean 检查器、缓存、CLI 与 pytest 插件 |
+| `tests/` | 单元与集成测试 |
+| `examples/` | Lake 项目绑定与 Lean 证明检查示例 |
+| `GLOSSARY.md`、`docs/adr/` | 领域术语文档与设计决策记录 |
+| `AGENTS.md` | 仓库入口说明（保留 `mattpocock-skills` 的 `## Agent skills` 配置与开发工作流指引） |
+| `docs/agents/` | `issue-tracker.md`、`triage-labels.md`、`domain.md`（`mattpocock-skills` 工程技能配置，非 Sagittarius 功能） |
+| `.claude/settings.json` | 声明并启用 `mattpocock-skills` 与 `pstack` 插件（不注册仓库本地 hooks） |
+| `.claude/rules/pstack-models.md` | 项目级 pstack 模型规则（Claude Code 自动加载） |
+| `.github/sagittarius/`、`.github/workflows/git-flow-lint.yml`、`issue-branch-lifecycle.yml`、`claude-review.yml` | Sagittarius 插件部署的 CI 与分支生命周期资产 |
+| `.github/workflows/ci.yml` | Microscopium 自身的 CI：单元测试（`make test`）与 Lean 多版本 `Audit.lean` 兼容测试（`make test-lean-compat`） |
+| `Makefile` | 仅保留 Microscopium 任务：`help`、`test`、`check`、`test-lean-compat` |
